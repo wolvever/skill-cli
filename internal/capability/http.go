@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/wolvever/skill-cli/internal/credentials"
+	"github.com/wolvever/skill-cli/internal/hostutil"
 	"io"
 	"net/http"
 	"net/url"
@@ -93,7 +94,7 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.next.RoundTrip(r)
 }
 func httpClient(c ProviderConfig, _ int64) (*http.Client, error) {
-	return &http.Client{Transport: &authTransport{c, http.DefaultTransport}, CheckRedirect: func(*http.Request, []*http.Request) error {
+	return &http.Client{Transport: &authTransport{c, hostutil.Transport()}, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return errors.New("redirect refused; configure the final endpoint explicitly")
 	}}, nil
 }

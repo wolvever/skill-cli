@@ -3,22 +3,27 @@ package capability
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/wolvever/skill-cli/internal/credentials"
+	"github.com/wolvever/skill-cli/internal/hostutil"
 	"github.com/wolvever/skill-cli/internal/oauthclient"
 	"go.yaml.in/yaml/v4"
 )
 
 type Config struct {
-	Providers   map[string]ProviderConfig         `json:"providers"`
-	Credentials map[string]credentials.Definition `json:"credentials,omitempty"`
+	SchemaVersion int                               `json:"schema_version,omitempty"`
+	Providers     map[string]ProviderConfig         `json:"providers"`
+	Credentials   map[string]credentials.Definition `json:"credentials,omitempty"`
 }
 type ProviderConfig struct {
 	Type              string              `json:"type"`
@@ -45,6 +50,10 @@ type ProviderConfig struct {
 }
 
 func LoadConfig(path string) (c Config, err error) {
+	return LoadConfigContext(context.Background(), path)
+}
+
+func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 	defer func() {
 		if err != nil {
 			if _, ok := err.(*Fault); !ok {
@@ -52,7 +61,15 @@ func LoadConfig(path string) (c Config, err error) {
 			}
 		}
 	}()
-	b, err := os.ReadFile(path)
+	var b []byte
+	remote := isHTTP(path)
+	if remote {
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		b, err = hostutil.Fetch(ctx, path, 16<<20)
+	} else {
+		b, err = os.ReadFile(path)
+	}
 	if err != nil {
 		return c, NewFault("CONFIG_ERROR", fmt.Sprintf("read config: %v", err), "Supply --config with an existing provider configuration file.", err)
 	}
@@ -64,6 +81,16 @@ func LoadConfig(path string) (c Config, err error) {
 	if decoder.Decode(new(any)) != io.EOF || c.Providers == nil {
 		return c, NewFault("CONFIG_ERROR", "config must be one JSON object containing providers", "Use the documented providers configuration format.", nil)
 	}
+	if c.SchemaVersion < 0 || c.SchemaVersion > 1 {
+		return c, fmt.Errorf("unsupported config schema_version; this CLI supports 1 (or omitted legacy format)")
+	}
+	if remote {
+		for _, d := range c.Credentials {
+			if d.Source == "command" {
+				return c, fmt.Errorf("remote configuration cannot define executable credential commands")
+			}
+		}
+	}
 	valid := regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 	for name, definition := range c.Credentials {
 		if err := credentials.Validate(name, definition); err != nil {
@@ -71,11 +98,36 @@ func LoadConfig(path string) (c Config, err error) {
 		}
 	}
 	for name, p := range c.Providers {
+		if remote {
+			if p.Transport == "stdio" || len(p.Command) > 0 || len(p.SkillFiles) > 0 {
+				return c, fmt.Errorf("remote config cannot launch programs or read local skill files; use a trusted local configuration")
+			}
+			if p.Spec != "" && !isHTTP(p.Spec) {
+				base, _ := url.Parse(path)
+				ref, e := url.Parse(p.Spec)
+				if e != nil || ref.IsAbs() || strings.Contains(p.Spec, "\\") {
+					return c, fmt.Errorf("invalid remote spec reference")
+				}
+				p.Spec = base.ResolveReference(ref).String()
+				if e = hostutil.RemoteURL(p.Spec); e != nil {
+					return c, e
+				}
+			}
+			if p.Spec != "" {
+				if e := hostutil.RemoteURL(p.Spec); e != nil {
+					return c, e
+				}
+			}
+		}
 		if !valid.MatchString(name) {
 			return c, fmt.Errorf("invalid provider name %q", name)
 		}
 		if p.OAuth != nil {
 			absolute, e := filepath.Abs(path)
+			if remote {
+				absolute = path
+				e = nil
+			}
 			if e != nil {
 				return c, fmt.Errorf("could not resolve OAuth config identity")
 			}

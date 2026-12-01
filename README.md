@@ -2,6 +2,8 @@
 
 A Go CLI for AI agents and scripts to discover, inspect, and invoke MCP tools and HTTP APIs without placing an entire tool catalog in model context. The executable and project name are **`skill-cli`**.
 
+Read the standalone [visual expert guide](docs/expert-guide.html) for command examples, architecture diagrams, MCP/OpenAPI adapters, OAuth and error recovery. Download and open the HTML file in a browser; it works offline.
+
 **Working alpha.** Supports MCP over stdio, Streamable HTTP and legacy SSE; OpenAPI 3.0 JSON/YAML; and direct HTTP requests with query parameters, headers, and JSON bodies. An optional authenticated loopback gateway retains MCP connections and resolves provider credentials outside the calling CLI. Discovery stays small; operation schemas are requested separately. [Skillhub comparison and merge decisions](docs/skillhub-merge.md).
 
 Named credentials now support the OS keyring, environment variables and existing secret-manager commands. Agents can validate calls with `--dry-run` and request explicitly marked partial discovery with `search --best-effort`. See the [credential guide](docs/credentials.md) and [prioritized agent-calling research](docs/research/agent-calling-improvements.md).
@@ -10,7 +12,38 @@ The next batch adds connection-free provider search, bounded parallel discovery,
 
 Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopback callback, OS keyring sessions and pre-request refresh. Try the [public-service walkthrough](docs/public-mcp-walkthrough.md) or the [actionable demo error](docs/demo-errors.md). Use `--pretty` for readable JSON and `list --tools` to enumerate operations across providers.
 
+
+中文完整操作手册（Bash / PowerShell 双版本）：[usage.zh-CN.md](docs/usage.zh-CN.md)。
+
+## Configuration distribution and maintenance
+
+```sh
+skill-cli config use ./plugins.json
+skill-cli config use https://plugins.example.com/catalog/v1/config.json
+skill-cli config sync https://plugins.example.com/catalog/v1/config.json --out plugins.json
+skill-cli config import-mcp wiki --url https://mcp.deepwiki.com/mcp --out plugins.json
+skill-cli config import-openapi api --spec ./openapi.yaml --url https://api.example.com --out plugins.json
+skill-cli proxy set http://127.0.0.1:7890
+skill-cli version
+skill-cli upgrade --check
+```
+
+Example domains are deployment templates. Configuration selection is explicit `--config`, then saved `config_source`, then the current `skill-cli.json`. Remote configuration accepts HTTPS without query/credentials, resolves relative spec URLs, and rejects local executable/skill-file references. `config sync` publishes a normalized local snapshot atomically; optional `--sha256` checks that normalized snapshot. Remote specs can be reimported with `--replace`. Configuration and provider authentication are separate; private configuration downloads are not yet authenticated.
+
+The updater pins `wolvever/skill-cli` stable GitHub Releases, verifies platform binary checksums and prevents downgrades. The tag workflow produces six platform binaries and `checksums.txt`. No official Release exists yet: actual online upgrades remain unverified and report `UPDATE_UNAVAILABLE` until one is published. SHA-256 checksums are not publisher signatures. Explicit proxy settings cover ordinary network clients and updates; OAuth retains its direct, DNS-checked path. See the Chinese manual for deployment and server-side authorization boundaries.
+
 ## Try it locally
+
+Simple calls accept `key=value` in both Bash and PowerShell:
+
+```sh
+skill-cli call legacy.add a=2 b=3
+skill-cli call issues.searchIssues query=login limit=2
+skill-cli call pets.getPet --string id=42 verbose=true
+skill-cli plan demo.add a=2 b=3
+```
+
+Use your provider config with `--config FILE` (default `skill-cli.json`). Valid JSON values infer their types; other text stays a string. Use repeatable `--string key=value` for literal strings such as numeric IDs. Shell quotes alone do not force the value's type. Duplicate fields and mixing assignments with `--args` are rejected. Complex objects can still use `--args @args.json` or stdin; no schema fetch is added by this shorthand.
 
 Requires Go 1.25 or newer to build. The resulting executable needs no Go, Node, or Python runtime. A configured stdio server may require its own runtime.
 
