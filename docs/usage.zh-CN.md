@@ -183,6 +183,70 @@ printf '%s' '{"a":2,"b":3}' | skill-cli call demo.add --args -
 '{"a":2,"b":3}' | skill-cli call demo.add --args -
 ```
 
+### 复杂 JSON 实例：嵌套对象与数组
+
+简单字段用 `key=value`；嵌套结构优先写入文件，避免 shell 对双引号、空格和特殊字符的处理。下面调用本地 `demo.echo`，原样返回数据，不会创建订单或访问真实客户。
+
+**Bash：**
+
+```bash
+cat > nested-args.json <<'JSON'
+{
+  "message": "订单同步演示",
+  "payload": {
+    "customer": {"id": "00123", "name": "示例客户"},
+    "orders": [
+      {"id": "order-1", "items": [{"sku": "book", "quantity": 2}]},
+      {"id": "order-2", "items": []}
+    ],
+    "tags": ["test", "中文", "contains spaces"],
+    "dryRun": true,
+    "cursor": null
+  }
+}
+JSON
+skill-cli --pretty --config examples/demo.json call demo.echo --args @nested-args.json
+```
+
+**PowerShell：**
+
+```powershell
+$json = @'
+{
+  "message": "订单同步演示",
+  "payload": {
+    "customer": {"id": "00123", "name": "示例客户"},
+    "orders": [
+      {"id": "order-1", "items": [{"sku": "book", "quantity": 2}]},
+      {"id": "order-2", "items": []}
+    ],
+    "tags": ["test", "中文", "contains spaces"],
+    "dryRun": true,
+    "cursor": null
+  }
+}
+'@
+[System.IO.File]::WriteAllText(
+  (Join-Path $PWD 'nested-args.json'),
+  $json,
+  [System.Text.UTF8Encoding]::new($false)
+)
+skill-cli --pretty --config examples/demo.json call demo.echo --args '@nested-args.json'
+```
+
+先按快速开始章节启动 demo。结果中 `data.structuredContent.payload.customer.id` 保持字符串 `"00123"`；`orders`/`tags` 保持数组，`dryRun` 为布尔值，`cursor` 为 JSON null。完整结果也可能包含 MCP 文本内容块。
+
+同一个参数文件也可先验证或生成计划：
+
+```bash
+skill-cli --config examples/demo.json call demo.echo --args '@nested-args.json' --dry-run
+skill-cli --config examples/demo.json plan demo.echo --args '@nested-args.json'
+```
+
+若调用的是有 JSON 请求体的 OpenAPI 操作，应按 describe 的实际结构，把 API 请求体放进调用参数的 `body` 字段。例如 `{"id":"42","body":{"items":[{"sku":"book","quantity":2}],"options":{"notify":false}}}` 是参数结构示意，不是当前 demo 的现成操作。
+
+直接 HTTP 请求则使用 `--body` 而非 `--args`：`skill-cli --config examples/demo.json request rest POST /echo --body '@nested-args.json'`。前者是工具参数对象，后者是直接发送的 HTTP JSON 请求体。
+
 ### OpenAPI 与 HTTP
 
 ```bash
