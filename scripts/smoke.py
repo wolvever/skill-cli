@@ -101,7 +101,7 @@ def main():
             assert best['data']['complete'] and not best['data']['failures']
             partial=dict(config,providers=dict(config['providers']))
             missing='SKILL_CLI_SMOKE_DELIBERATELY_MISSING';env.pop(missing,None)
-            private={'type':'mcp','transport':'http','url':base+'/mcp','bearer_env':missing}
+            private={'type':'mcp','transport':'http','url':base+'/mcp','headers':{'Authorization':'Bearer ${'+missing+'}'}}
             partial['providers']['private']=private
             partial_path=tmp/'partial.json';partial_path.write_text(json.dumps(partial),encoding='utf-8')
             best=run('partial_best_effort_search',['--config',str(partial_path),'search','add','--best-effort'])

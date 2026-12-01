@@ -31,8 +31,7 @@ type ProviderConfig struct {
 	Command           []string            `json:"command,omitempty"`
 	URL               string              `json:"url,omitempty"`
 	Spec              string              `json:"spec,omitempty"`
-	BearerEnv         string              `json:"bearer_env,omitempty"`
-	HeadersEnv        map[string]string   `json:"headers_env,omitempty"`
+	Headers           map[string]string   `json:"headers,omitempty"`
 	Env               map[string]string   `json:"env,omitempty"`
 	Allow             []string            `json:"allow,omitempty"`
 	Description       string              `json:"description,omitempty"`
@@ -44,6 +43,7 @@ type ProviderConfig struct {
 	EnvCredentials    map[string]string   `json:"env_credentials,omitempty"`
 	OAuth             *oauthclient.Config `json:"oauth,omitempty"`
 	OAuthProfile      string              `json:"-"`
+	CatalogSource     string              `json:"catalog_source,omitempty"`
 	oauthManager      *oauthclient.Manager
 	resolver          *credentials.Resolver
 	onToolsChanged    func()
@@ -85,10 +85,8 @@ func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 		return c, fmt.Errorf("unsupported config schema_version; this CLI supports 1 (or omitted legacy format)")
 	}
 	if remote {
-		for _, d := range c.Credentials {
-			if d.Source == "command" {
-				return c, fmt.Errorf("remote configuration cannot define executable credential commands")
-			}
+		if len(c.Credentials) > 0 {
+			return c, fmt.Errorf("remote configuration cannot define host credentials; bind secrets in a trusted local configuration")
 		}
 	}
 	valid := regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -98,6 +96,25 @@ func LoadConfigContext(ctx context.Context, path string) (c Config, err error) {
 		}
 	}
 	for name, p := range c.Providers {
+		if remote {
+			p.CatalogSource = path
+		}
+		if p.CatalogSource != "" {
+			if e := hostutil.RemoteURL(p.CatalogSource); e != nil {
+				return c, e
+			}
+			if p.BearerCredential != "" || len(p.HeaderCredentials) > 0 || len(p.Env) > 0 || len(p.EnvCredentials) > 0 || headersUseEnvironment(p.Headers) {
+				return c, fmt.Errorf("catalog providers cannot bind host environment or keyring credentials; use a trusted local provider")
+			}
+			if p.Transport == "stdio" || len(p.Command) > 0 || len(p.SkillFiles) > 0 {
+				return c, fmt.Errorf("catalog providers cannot launch programs or read local skill files")
+			}
+			if p.URL != "" {
+				if e := hostutil.CatalogDestination(p.URL, p.CatalogSource); e != nil {
+					return c, e
+				}
+			}
+		}
 		if remote {
 			if p.Transport == "stdio" || len(p.Command) > 0 || len(p.SkillFiles) > 0 {
 				return c, fmt.Errorf("remote config cannot launch programs or read local skill files; use a trusted local configuration")

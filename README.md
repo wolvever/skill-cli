@@ -146,17 +146,19 @@ By default, an unavailable provider fails a cross-provider search. `search TEXT 
 ```json
 {
   "providers": {
-    "docs": {"type":"mcp","transport":"http","url":"https://example.com/mcp","bearer_env":"DOCS_TOKEN","allow":["search"]},
-    "local": {"type":"mcp","transport":"stdio","command":["python","/absolute/server.py"],"env":{"API_KEY":"LOCAL_API_KEY"}},
-    "api": {"type":"openapi","spec":"./api.yaml","url":"https://api.example.com","headers_env":{"X-API-Key":"API_KEY"}},
-    "rest": {"type":"http","url":"https://api.example.com","bearer_env":"API_TOKEN"}
+    "docs": {"type":"mcp","transport":"http","url":"https://example.com/mcp","headers":{"Authorization":"Bearer ${DOCS_TOKEN}"},"allow":["search"]},
+    "local": {"type":"mcp","transport":"stdio","command":["python","/absolute/server.py"],"env":{"API_KEY":"${LOCAL_API_KEY}"}},
+    "api": {"type":"openapi","spec":"./api.yaml","url":"https://api.example.com","headers":{"X-API-Key":"${API_KEY}"}},
+    "rest": {"type":"http","url":"https://api.example.com","headers":{"Authorization":"Bearer ${API_TOKEN}"}}
   }
 }
 ```
 
-Spec file paths resolve relative to the configuration file. Stdio arguments are an executable plus an argument array, without an implicit shell. Working directory is the process working directory. Environment bindings map child variable names to host variable names; other process environment variables are inherited. Use executable programs such as `node` or `python` on Windows; invoke batch scripts explicitly through a shell only when needed.
+Spec file paths resolve relative to the configuration file. Stdio arguments are an executable plus an argument array, without an implicit shell. Working directory is the process working directory. The env map sets child environment values using literal text or templates; other process environment variables are inherited. Use executable programs such as `node` or `python` on Windows; invoke batch scripts explicitly through a shell only when needed.
 
-Legacy environment bindings contain variable **names**, not values. Named managed sources can also be used:
+Use `headers` for HTTP requests and `env` for stdio processes. Values accept literals, `${VARIABLE}`, `${VARIABLE:-default}`, and `${keyring:name}`. Missing required values fail before invocation; templates never execute shell commands. For example, `skill-cli auth set github --from-env GITHUB_TOKEN` stores a token, then `"headers":{"Authorization":"Bearer ${keyring:github}"}` uses it without a credentials table. Keyring uses Windows Credential Manager, macOS Keychain, or Linux/BSD Secret Service, with no plaintext fallback. Remote catalogs cannot bind host secrets, including after synchronization.
+
+For an existing secret manager, named sources can be bound explicitly:
 
 ```json
 {
@@ -173,7 +175,7 @@ Legacy environment bindings contain variable **names**, not values. Named manage
 
 With a token already in the trusted host's `GITHUB_TOKEN` environment variable, run `skill-cli auth set github-work --from-env GITHUB_TOKEN`. Use `auth status github-work --check`, then `request github GET /user` with your config. Use `--stdin` to pipe from an existing secret manager, and `--replace` for intentional rotation. Values are never printed by management commands; no plaintext storage fallback is used. See [credential management](docs/credentials.md) and [example configuration](examples/credentials.json) for command sources, stdio bindings, platform requirements and isolation limits.
 
-Secrets are resolved on each new HTTP request. Remote spec downloads are unauthenticated; download authenticated specs separately. Redirects and cross-origin credential forwarding are refused. Managed bearer/header bindings require an explicit HTTPS provider URL, with an HTTP loopback-IP exception for local fixtures. Legacy environment-only HTTP configuration remains accepted. An upstream provider or stdio server may echo/log what it receives; arbitrary response bodies are not automatically redacted.
+Secrets are resolved on each new HTTP request. Remote spec downloads are unauthenticated; download authenticated specs separately. Redirects and cross-origin credential forwarding are refused. Managed bearer/header bindings require an explicit HTTPS provider URL, with an HTTP loopback-IP exception for local fixtures. An upstream provider or stdio server may echo/log what it receives; arbitrary response bodies are not automatically redacted.
 
 An optional nonempty `allow` list hides and denies every operation not listed, including gateway calls. Omitting it (or setting an empty list) permits all operations. Raw HTTP requests are disabled for providers with an operation allowlist so they cannot bypass it. Configure a provider URL explicitly when the API spec should not select the destination. Treat configs, specs, and stdio executables as trusted operator input.
 
