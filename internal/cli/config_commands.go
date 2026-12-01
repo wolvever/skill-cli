@@ -131,8 +131,54 @@ func configCommand(o *options) *cobra.Command {
 	}}
 	sync.Flags().StringVar(&out, "out", "", "Local snapshot destination")
 	sync.Flags().StringVar(&digest, "sha256", "", "Expected SHA-256 of normalized snapshot JSON (optional)")
-	root.AddCommand(sync, importCommand(o, false), importCommand(o, true))
+	oldMCP, oldAPI := importCommand(o, false), importCommand(o, true)
+	oldMCP.Hidden = true
+	oldAPI.Hidden = true
+	root.AddCommand(sync, unifiedImportCommand(o), oldMCP, oldAPI)
 	return root
+}
+
+func unifiedImportCommand(o *options) *cobra.Command {
+	var kind, spec, endpoint, transport, out string
+	var replace bool
+	cmd := &cobra.Command{Use: "import <name> --type=mcp|openapi", Short: "Inspect an MCP/OpenAPI provider and save its configuration", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, a []string) error {
+		// pflag consumes the tail of a single-dash string shorthand as its value:
+		// -type=mcp is -t with value ype=mcp. Support this requested spelling too.
+		typeName := strings.TrimPrefix(kind, "ype=")
+		if typeName != "mcp" && typeName != "openapi" {
+			return capability.InvalidArgument("import requires -type=mcp or -type=openapi (also accepts --type)")
+		}
+		if typeName == "mcp" && spec != "" {
+			return capability.InvalidArgument("--spec requires type=openapi")
+		}
+		if typeName == "openapi" && c.Flags().Changed("transport") {
+			return capability.InvalidArgument("--transport requires type=mcp")
+		}
+		inner := importCommand(o, typeName == "openapi")
+		inner.SilenceErrors = true
+		inner.SilenceUsage = true
+		inner.SetContext(c.Context())
+		inner.SetOut(c.OutOrStdout())
+		inner.SetErr(c.ErrOrStderr())
+		args := []string{a[0], "--url", endpoint, "--out", out}
+		if typeName == "openapi" {
+			args = append(args, "--spec", spec)
+		} else {
+			args = append(args, "--transport", transport)
+		}
+		if replace {
+			args = append(args, "--replace")
+		}
+		inner.SetArgs(args)
+		return inner.Execute()
+	}}
+	cmd.Flags().StringVarP(&kind, "type", "t", "", "mcp or openapi; accepts -type=mcp, --type=mcp or -t mcp")
+	cmd.Flags().StringVar(&endpoint, "url", "", "Pinned MCP/API endpoint")
+	cmd.Flags().StringVar(&spec, "spec", "", "Local/HTTPS OpenAPI 3.0 spec")
+	cmd.Flags().StringVar(&transport, "transport", "http", "MCP transport: http or sse")
+	cmd.Flags().StringVar(&out, "out", "", "Local configuration file to create/update")
+	cmd.Flags().BoolVar(&replace, "replace", false, "Intentionally replace an existing provider")
+	return cmd
 }
 func localOutput(path string) error {
 	if strings.Contains(path, "://") {

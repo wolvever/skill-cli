@@ -42,11 +42,11 @@ func TestConfigSettingsSyncAndSpecImport(t *testing.T) {
 	spec := `{"openapi":"3.0.3","info":{"title":"Fixture","version":"1"},"paths":{"/items":{"get":{"operationId":"listItems","responses":{"200":{"description":"OK"}}}}}}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(spec)) }))
 	defer srv.Close()
-	run(true, "config", "import-openapi", "items", "--spec", srv.URL+"/spec", "--url", srv.URL, "--out", dest)
+	run(true, "import", "items", "-type=openapi", "--spec", srv.URL+"/spec", "--url", srv.URL, "--out", dest)
 	run(true, "--config", dest, "list", "items")
 	before, _ = os.ReadFile(dest)
 	spec = "invalid spec"
-	run(false, "config", "import-openapi", "items", "--spec", srv.URL+"/spec", "--url", srv.URL, "--out", dest, "--replace")
+	run(false, "config", "import", "items", "--type=openapi", "--spec", srv.URL+"/spec", "--url", srv.URL, "--out", dest, "--replace")
 	after, _ = os.ReadFile(dest)
 	if !bytes.Equal(before, after) {
 		t.Fatal("invalid spec replaced working config")

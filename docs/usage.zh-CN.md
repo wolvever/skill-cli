@@ -91,25 +91,88 @@ skill-cli config sync https://plugins.example.com/catalog/v1/config.json --out p
 
 同步配置不下载规范、不缓存结果。远程配置中的相对 spec 路径解析为来源地址下的绝对 URL。要取得规范快照，请使用导入命令。
 
-### 配置格式
+### 配置格式：可直接运行的完整示例
+
+下面就是仓库的 `examples/manual.json`。请保存在该路径，不要保存成其他目录下同名文件，否则相对 spec/skill 路径需要相应调整。无需账号、API Key 或占位地址；从仓库根目录运行，需要 Go，并先启动快速开始中的 8080 演示服务。
 
 ```json
 {
   "schema_version": 1,
   "providers": {
-    "docs": {
-      "type": "mcp", "transport": "http",
-      "url": "https://mcp.example.com/mcp",
-      "description": "Search product documentation.",
-      "keywords": ["documentation", "guide"]
+    "demo": {
+      "type": "mcp",
+      "transport": "http",
+      "url": "http://127.0.0.1:8080/mcp",
+      "description": "Local MCP tools: arithmetic, echo, issue search and format validation.",
+      "keywords": ["add", "echo", "issues", "validation"],
+      "skill_descriptions": ["Inspect a tool schema and invoke it with typed arguments."],
+      "allow": ["add", "echo", "search_issues", "number_string", "fail"]
     },
-    "api": {
-      "type": "openapi", "spec": "./openapi.yaml",
-      "url": "https://api.example.com"
+    "legacy": {
+      "type": "mcp",
+      "transport": "sse",
+      "url": "http://127.0.0.1:8080/sse",
+      "description": "The same local demo tools over legacy SSE."
+    },
+    "local": {
+      "type": "mcp",
+      "transport": "stdio",
+      "command": ["go", "run", "./examples/demo-server"],
+      "description": "A subprocess demo server, started lazily by skill-cli.",
+      "skill_files": ["../skills/skill-cli"]
+    },
+    "issues": {
+      "type": "openapi",
+      "spec": "issues-api.json",
+      "url": "http://127.0.0.1:8080",
+      "description": "OpenAPI 3.0 JSON: search demo issues.",
+      "allow": ["searchIssues"]
+    },
+    "pets": {
+      "type": "openapi",
+      "spec": "petstore.yaml",
+      "url": "http://127.0.0.1:8080",
+      "description": "OpenAPI 3.0 YAML: retrieve a demo pet.",
+      "allow": ["getPet"]
+    },
+    "rest": {
+      "type": "http",
+      "url": "http://127.0.0.1:8080",
+      "description": "Direct HTTP requests to the demo's /pets, /issues and /echo routes."
     }
   }
 }
 ```
+
+覆盖范围：`demo` 为 MCP HTTP，`legacy` 为 MCP SSE，`local` 为 stdio 子进程，`issues` 为 OpenAPI JSON，`pets` 为 OpenAPI YAML，`rest` 为直接 HTTP；同时演示白名单、提供方描述、关键词、技能摘要与本地 skill 文件。
+
+```bash
+skill-cli config validate examples/manual.json
+skill-cli config use examples/manual.json
+skill-cli list --tools
+skill-cli call demo.add a=2 b=3
+skill-cli call legacy.add a=2 b=3
+skill-cli call local.add a=2 b=3
+skill-cli call issues.searchIssues query=login limit=2
+skill-cli call pets.getPet --string id=42
+skill-cli request rest GET /pets/42
+```
+
+stdio 命令相对当前工作目录运行；spec 和 skill 文件相对配置文件解析。`local` 使用 `go run` 以便 Bash/PowerShell 共用配置。部署到不含 Go 的环境时，改为已经安装的服务器可执行文件及其真实路径。首次启动 stdio 较慢时可用 `--provider-timeout 0 --timeout 60s`。
+
+本配置包含 stdio 和本地 skill，因此只适合本地文件，不能作为远程目录直接加载。发布到 BOS/远程来源时，应移除 `local` 提供方，保留服务端 HTTP/SSE/API 入口；相对规范 URL 会基于配置来源地址解析。
+
+### 需要账号的配置：单独启用
+
+凭据/OAuth 不塞入上述免登录示例。以下都是仓库内已有的独立配置，按需启用，不要直接混合互斥认证方式：
+
+| 示例 | 配置位置与类型 | 启用条件 |
+|---|---|---|
+| 系统钥匙串、环境变量、秘密管理器 | `examples/credentials.json` 的 credentials 定义 | 配置中 github 可用真实 GitHub 令牌；private-docs 地址是私有服务模板，需要替换 |
+| OAuth | `examples/oauth.json`，飞书和 Linear | 显式浏览器登录并满足组织授权策略 |
+| 免登录公共 MCP | `examples/public-walkthrough.json`，DeepWiki、Context7、EdgeOne | 网络可用；匿名额度可能变化，EdgeOne 发布工具先 dry-run |
+
+命名来源可分别用 `bearer_credential`、`header_credentials` 或 stdio 的 `env_credentials` 绑定，详见认证章节。环境变量旧写法还有 `bearer_env`、`headers_env` 和 stdio 的 `env`。它们保存变量名而不是秘密值。OAuth 与其他认证绑定不可混用。
 
 当前支持 `schema_version:1` 或省略字段的旧格式，未知版本及未知字段会拒绝。发布端应维护版本化目录（如 `/catalog/v1/`）和稳定网关契约，不能假定旧 CLI 能理解新格式。
 
@@ -118,13 +181,13 @@ skill-cli config sync https://plugins.example.com/catalog/v1/config.json --out p
 ### 从 MCP / OpenAPI 生成配置
 
 ```bash
-skill-cli config import-mcp wiki --url https://mcp.deepwiki.com/mcp --out plugins.json
+skill-cli import wiki -type=mcp --url https://mcp.deepwiki.com/mcp --out plugins.json
 skill-cli --config plugins.json list wiki
 
-skill-cli config import-openapi pets --spec examples/petstore.yaml --url http://127.0.0.1:8080 --out plugins.json
+skill-cli import pets -type=openapi --spec examples/petstore.yaml --url http://127.0.0.1:8080 --out plugins.json
 skill-cli --config plugins.json call pets.getPet --string id=42
 
-skill-cli config import-openapi pets --spec https://api.example.com/openapi.json --url https://api.example.com --out plugins.json --replace
+skill-cli import pets -type=openapi --spec https://api.example.com/openapi.json --url https://api.example.com --out plugins.json --replace
 ```
 
 远程 spec 的地址是模板。MCP 导入初始化服务并读取目录，确认可用后写入配置，不调用业务操作；支持 HTTP/SSE，stdio 仍需手工配置。OpenAPI 导入下载/读取并验证规范，在配置旁 `.skill-cli-specs/` 保存按内容摘要命名的快照。无效规范不替换现有配置。
@@ -259,7 +322,30 @@ OpenAPI 操作使用 operationId，缺省时回退成 `get:/path`。JSON 请求�
 
 ## 6. 凭据与 OAuth
 
-### 命名凭据
+### 推荐：环境变量直接绑定
+
+一般不需要先建立 credentials 表或理解凭据别名。若宿主/CI 已提供 GITHUB_TOKEN，可直接使用：
+
+```json
+{
+  "providers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.github.com",
+      "bearer_env": "GITHUB_TOKEN"
+    }
+  }
+}
+```
+
+保存为 credentials.json 后，执行 `skill-cli --config credentials.json request github GET /user`。没有 auth set，也没有 work 别名；每次请求直接读取环境变量。变量值需要由可信环境预先提供，不要把真实令牌写进配置或命令历史。
+
+面向秒哒 agent 的推荐路径：只分发通用 skill 与版本化服务目录，由可信宿主注入短期网关令牌；agent 只使用 search → describe → call，不自行管理长期凭据。长期 API 密钥与真正权限检查放在插件网关。短期令牌获取器/broker 仍需与平台协议集成，当前不内置该服务。
+
+### 进阶：命名凭据与系统钥匙串
+
+需要在本机安全保存令牌、区分多个账号或复用秘密管理器时，再使用命名凭据。以下配置是上一种环境变量方式的替代方案，不必两种同时配置。
+
 
 把以下内容保存为 credentials.json：
 
@@ -275,6 +361,29 @@ OpenAPI 操作使用 operationId，缺省时回退成 `get:/path`。JSON 请求�
 }
 ```
 
+#### 这些字段分别是什么意思？
+
+| 字段 | 解释 |
+|---|---|
+| `credentials` | 本配置可引用的命名凭据来源表，保存别名和取值方式，不保存令牌值。 |
+| `work` | 自己定义的凭据别名；不是用户名、工作目录或 GitHub 固定字段。可以改成 `github-work`，但所有引用必须同步修改。 |
+| `source: "keyring"` | 从当前 OS 用户的系统凭据库读取这个别名的值。Windows 为凭据管理器，macOS 为钥匙串，Linux 通常为 Secret Service。 |
+| `providers.github` | 名为 github 的 HTTP 提供方；这是调用 `request github ...` 时选择的名字。 |
+| `bearer_credential: "work"` | 该提供方引用 credentials 中的 work，取到令牌后作为 Bearer 认证发送。 |
+
+配置引用关系：
+
+```text
+request github GET /user
+    → providers.github
+    → bearer_credential: work
+    → credentials.work.source: keyring
+    → 系统凭据库中的 work
+    → Authorization: Bearer <令牌值>
+```
+
+配置本身不会生成 GitHub 令牌，也不会自动把令牌写入系统凭据库。下一条 auth set 命令才完成写入。普通命名条目位于当前用户的 skill-cli 服务命名空间；跨项目使用相同别名会引用同一个条目，建议用 github-work、github-personal 等明确名称区分账号。
+
 假设 GITHUB_TOKEN 已由可信环境或秘密管理器提供：
 
 ```bash
@@ -285,7 +394,23 @@ skill-cli --config credentials.json auth set work --from-env NEW_GITHUB_TOKEN --
 skill-cli --config credentials.json auth delete work
 ```
 
-还支持 env 来源和已安装/已登录秘密管理器的 command 来源。命令来源只有 status --check 才执行；就绪不等于上游授权有效。钥匙串不可用时不降级明文。普通钥匙串条目上限 2,560 字节，env/command 上限 64 KiB；OAuth 会话另用分块存储。
+逐条理解上面的命令：
+
+- `auth set work --from-env GITHUB_TOKEN`：读取环境变量当前的令牌值，存为系统凭据 work。存储完成后，keyring 来源不再依赖这个环境变量；它不是保存环境变量名。
+- `auth status work --check`：检查本地来源可用性，不发送 GitHub API 请求，不验证上游 scope 或过期时间。
+- `request github GET /user`：实际向 GitHub 发请求，自动使用 work 的 Bearer 令牌；这一步才检验上游是否接受它。
+- `auth set work --from-env NEW_GITHUB_TOKEN --replace`：用新环境变量的值替换本地条目。NEW_GITHUB_TOKEN 也需要预先由可信来源设置。
+- `auth delete work`：删除本地副本，不撤销 GitHub 的令牌，也不会自动修改配置引用；后续调用会提示凭据不可用。
+
+三种来源的区别：
+
+| source | 定义示例 | 真实值从哪里来 |
+|---|---|---|
+| keyring | `"work":{"source":"keyring"}` | auth set 预先写入的系统凭据条目。 |
+| env | `"work":{"source":"env","env":"GITHUB_TOKEN"}` | 每次解析时读取环境变量，不需要 auth set。 |
+| command | `"work":{"source":"command","command":["op","read","op://Engineering/GitHub/token"]}` | 按需执行已安装、已登录的秘密管理器；示例路径需要换成真实项目。 |
+
+以上是替代定义，不要在同一个别名下同时声明多个来源。command 来源在实际请求解析凭据时也会执行；auth status 默认只报告 unchecked，添加 --check 才会执行检查。来源就绪不等于上游授权有效。钥匙串不可用时不降级明文。普通钥匙串条目上限 2,560 字节，env/command 上限 64 KiB；OAuth 会话另用分块存储。
 
 新 HTTP 请求重新解析凭据，已打开的流和 stdio 子进程环境需重启更新。删除本地副本不撤销上游令牌。同一 OS 用户下的其他进程仍可能访问系统凭据；CLI 不是隔离边界。
 
@@ -298,6 +423,16 @@ skill-cli --config examples/oauth.json auth status feishu --oauth
 skill-cli --config examples/oauth.json list feishu --limit 10
 skill-cli --config examples/oauth.json auth logout feishu
 ```
+
+这里的 feishu 是 examples/oauth.json 中 providers 下的提供方名称，不是凭据别名。OAuth 会话由 CLI 单独管理，不需要先 auth set work；也不需要把飞书密码或访问令牌写入配置。
+
+| 命令 | 作用 |
+|---|---|
+| auth discover feishu | 读取公开的 OAuth 元数据，例如授权地址和签发方；没有登录用户账号。 |
+| auth login feishu --browser | 打开浏览器，让用户确认飞书授权；通过本机回调和令牌交换后保存会话。 |
+| auth status feishu --oauth | 只读取本地 OAuth 会话状态，不发上游请求，也不主动刷新。 |
+| list feishu | 使用已授权会话连接飞书并读取工具目录。 |
+| auth logout feishu | 删除这个配置身份下的本地 OAuth 会话，不撤销服务端授权。 |
 
 支持显式浏览器登录、PKCE S256、本机回调、state/issuer 检查和预请求刷新。普通调用不会弹出授权页面或重放被拒绝操作。登录地址输出到 stderr，结果在 stdout。
 
@@ -390,7 +525,7 @@ v0.2.0 是格式示例，不代表已有该 Release。update 是 upgrade 的别�
 | 命令或参数 | 用途 |
 |---|---|
 | config list/get/set/unset/use/validate/sync | 设置管理、来源与快照 |
-| config import-mcp/import-openapi | 服务导入与规范快照 |
+| import NAME -type=mcp|openapi | 服务导入与规范快照 |
 | version / upgrade --check | 版本查询 / 稳定更新检查 |
 | proxy set/show/clear | 显式代理管理 |
 | list / list --tools | 提供方 / 跨服务工具目录 |

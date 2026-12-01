@@ -64,10 +64,10 @@ def main():
             run('config_sync',['config','sync',str(path),'--out',str(snapshot)])
             run('snapshot_list',['--config',str(snapshot),'list'])
             imported=tmp/'imported.json'
-            run('import_mcp',['config','import-mcp','live','--url',base+'/mcp','--out',str(imported)])
+            run('import_mcp',['import','live','-type=mcp','--url',base+'/mcp','--out',str(imported)])
             simple=run('imported_mcp_call',['--config',str(imported),'call','live.add','a=2','b=3'])
             assert simple['data']['structuredContent']['sum']==5
-            run('import_openapi',['config','import-openapi','api','--spec',str(ROOT/'examples/petstore.yaml'),'--url',base,'--out',str(imported)])
+            run('import_openapi',['config','import','api','--type=openapi','--spec',str(ROOT/'examples/petstore.yaml'),'--url',base,'--out',str(imported)])
             run('imported_openapi_call',['--config',str(imported),'call','api.getPet','--string','id=42'])
             run('discover',common+['list','demo'])
             all_tools=run('all_tools_pretty',common+['--pretty','list','--tools','--limit','0'])

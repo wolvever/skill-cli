@@ -21,8 +21,8 @@ Explicit [MCP OAuth login](docs/oauth.md) now supports discovery, PKCE, a loopba
 skill-cli config use ./plugins.json
 skill-cli config use https://plugins.example.com/catalog/v1/config.json
 skill-cli config sync https://plugins.example.com/catalog/v1/config.json --out plugins.json
-skill-cli config import-mcp wiki --url https://mcp.deepwiki.com/mcp --out plugins.json
-skill-cli config import-openapi api --spec ./openapi.yaml --url https://api.example.com --out plugins.json
+skill-cli import wiki -type=mcp --url https://mcp.deepwiki.com/mcp --out plugins.json
+skill-cli import api -type=openapi --spec ./openapi.yaml --url https://api.example.com --out plugins.json
 skill-cli proxy set http://127.0.0.1:7890
 skill-cli version
 skill-cli upgrade --check
