@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Ranked retrieval is deliberately lexical: no model, API, database, download,
@@ -251,25 +252,9 @@ func (index *SearchIndex) Search(query string) []Capability {
 		}
 	}
 	if len(hits) == 0 {
-		for _, doc := range index.docs {
-			score := 0.
-			for _, word := range queryTerms {
-				if len([]rune(word)) < 4 || strings.ContainsFunc(word, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
-					continue
-				}
-				best := 0.
-				for _, candidate := range doc.words {
-					similarity := trigramSimilarity(word, candidate)
-					if similarity > best {
-						best = similarity
-					}
-				}
-				if best >= .5 {
-					score += best
-				}
-			}
+		for i, score := range index.fuzzyScores(queryTerms) {
 			if score > 0 {
-				hits = append(hits, hit{doc.cap, score})
+				hits = append(hits, hit{index.docs[i].cap, score})
 			}
 		}
 	}
@@ -284,16 +269,45 @@ func (index *SearchIndex) Search(query string) []Capability {
 	}
 	return out
 }
-func trigramSimilarity(a, b string) float64 {
-	grams := func(text string) map[string]bool {
-		r := []rune("^" + text + "$")
-		out := map[string]bool{}
-		for i := 0; i+3 <= len(r); i++ {
-			out[string(r[i:i+3])] = true
+func (index *SearchIndex) fuzzyScores(queryTerms []string) []float64 {
+	scores := make([]float64, len(index.docs))
+	// A candidate term can appear in many documents. For one query term
+	// its similarity is the same in every document.
+	similarities := map[string]float64{}
+	for _, word := range queryTerms {
+		if utf8.RuneCountInString(word) < 4 || strings.ContainsFunc(word, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+			continue
 		}
-		return out
+		clear(similarities)
+		queryGrams := trigrams(word)
+		for i, doc := range index.docs {
+			best := 0.
+			for _, candidate := range doc.words {
+				similarity, found := similarities[candidate]
+				if !found {
+					similarity = trigramSimilarity(queryGrams, trigrams(candidate))
+					similarities[candidate] = similarity
+				}
+				best = max(best, similarity)
+			}
+			if best >= .5 {
+				scores[i] += best
+			}
+		}
 	}
-	left, right := grams(a), grams(b)
+	return scores
+}
+
+func trigrams(text string) map[string]bool {
+	runes := []rune("^" + text + "$")
+	grams := map[string]bool{}
+	for i := 0; i+3 <= len(runes); i++ {
+		grams[string(runes[i:i+3])] = true
+	}
+	return grams
+}
+
+func trigramSimilarity(left, right map[string]bool) float64 {
 	intersection := 0
 	for gram := range left {
 		if right[gram] {
