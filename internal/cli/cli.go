@@ -338,14 +338,25 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	describe.Flags().BoolVar(&describeRefresh, "refresh", false, "Bypass catalog cache; reload an OpenAPI spec")
 	describe.Flags().BoolVar(&o.describeCompact, "compact", false, "Summarize one operation's inputs and authentication")
 	call := unifiedCallCommand(o)
-	serve := &cobra.Command{Use: "serve", Short: "Run a loopback gateway retaining MCP sessions (single principal)", Args: cobra.NoArgs}
+	serve := &cobra.Command{Use: "serve", Short: "Reuse provider connections over loopback HTTP or stdin/stdout", Args: cobra.NoArgs}
 	var listen string
+	var stdio bool
 	serve.Flags().StringVar(&listen, "listen", "127.0.0.1:7331", "Loopback listening address; token environment variable is required")
+	serve.Flags().BoolVar(&stdio, "stdio", false, "Read one runtime request per line and write one JSON reply per line")
 	serve.Flags().StringVar(&o.adminTokenEnv, "reload-token-env", "SKILL_CLI_GATEWAY_ADMIN_TOKEN", "Optional distinct admin token environment variable enabling local configuration reload")
 	addTaskServeFlags(serve, o)
+	serve.MarkFlagsMutuallyExclusive("stdio", "listen")
+	serve.MarkFlagsMutuallyExclusive("stdio", "tasks")
+	serve.MarkFlagsMutuallyExclusive("stdio", "reload-token-env")
 	serve.RunE = func(c *cobra.Command, _ []string) error {
 		if o.gateway != "" || o.catalogURL != "" {
 			return errors.New("serve requires local config; omit --gateway and --catalog")
+		}
+		if stdio {
+			if o.pretty || len(o.selectPaths) != 0 || o.storeResult || o.outputFile != "" {
+				return capability.InvalidArgument("serve --stdio writes compact JSON lines; apply output options in the client")
+			}
+			return serveStdio(c.Context(), o, c.InOrStdin(), c.OutOrStdout())
 		}
 		return serveGateway(c.Context(), o, listen, c.ErrOrStderr())
 	}

@@ -449,6 +449,8 @@ python skills/skill-cli/scripts/record_summary.py --conf examples/pagination.jso
 
 脚本失败时退出码为 1。按服务规则检查业务状态。写入结果不明时，先用已有记录或任务 ID 核对服务端状态。参见 [Python 辅助函数、输入和输出约定](../skills/skill-cli/references/workflows.md)。
 
+脚本需要连续调用多个工具时，可启动一个 `skill-cli --conf examples/demo.json serve --stdio` 子进程。每行输入一个运行时请求，每行读取一条 JSON 回复。例如输入 `{"action":"call","target":"demo.add","args":{"a":2,"b":3}}`，即可取得计算结果。后续调用复用该进程和已建立的 MCP 会话。关闭 stdin 后退出。该模式使用启动时选定的配置和凭据，无需监听端口。参见[复用进程的 Python 示例](../skills/skill-cli/references/workflows.md#reuse-one-process-for-many-calls)。
+
 ## 6. 凭据与 OAuth
 
 ### Headers、env 与 Keyring

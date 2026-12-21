@@ -15,7 +15,7 @@ go build -o bin/skill-cli ./cmd/skill-cli
 python benchmarks/workflow_invocation.py --cli bin/skill-cli --warmup 5 --repeats 60
 ```
 
-On Windows, use `bin/skill-cli.exe` in both commands. The runner starts a loopback fixture and an authenticated `serve` process with a temporary token. It rotates mode order, excludes warmup samples, and reports median and nearest-rank P95.
+On Windows, use `bin/skill-cli.exe` in both commands. The runner starts a loopback fixture, an authenticated HTTP `serve` process, and a `serve --stdio` child. It rotates mode order, excludes warmup samples, and reports median and nearest-rank P95. For calls, it measures elapsed time to the fixture receiving `tools/call` separately from elapsed time to the caller receiving the response. Cold CLI samples include process exit.
 
 | Mode | P50 | P95 | MCP initializations in 60 samples |
 | --- | ---: | ---: | ---: |
@@ -25,6 +25,20 @@ On Windows, use `bin/skill-cli.exe` in both commands. The runner starts a loopba
 | Python HTTP connection to warm `serve` | 2.93 ms | 3.74 ms | 0 |
 
 Measured on Windows with five warmup calls per mode and the CLI built from `efeafe4`. Each invocation mode made 60 MCP tool calls. The shared Runtime initialized one MCP session during warmup. The CLI-to-`serve` mode starts a new client process for each call. The Python HTTP mode reuses a single connection to the same authenticated local service. These timings cover a small loopback fixture on one host. External network latency, provider processing, and model token use are outside this measurement.
+
+### Time to dispatch and time to finish
+
+A follow-up run used an HTTP/1.1 loopback MCP fixture with connection reuse. It measured 30 samples per mode after five warmups. The steady-state results on Windows were:
+
+| Mode | Dispatch P50 | Dispatch P95 | End-to-end P50 | End-to-end P95 |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh CLI process, direct MCP call | 94.13 ms | 110.35 ms | 97.51 ms | 114.90 ms |
+| Fresh CLI process, warm `serve` | 83.81 ms | 97.16 ms | 87.70 ms | 100.83 ms |
+| Reused HTTP connection to warm `serve` | 0.85 ms | 1.05 ms | 1.50 ms | 1.80 ms |
+| Reused `serve --stdio` child | 0.57 ms | 0.82 ms | 1.01 ms | 1.48 ms |
+| Provider list through the same stdio child | | | 0.20 ms | 0.37 ms |
+
+The steady-state stdio call met a 3 ms target in this run. The first request can still pay for process launch, provider initialization, and configuration or schema loading. A separate launch test on the same host measured a 70 ms median for a minimal Go executable. Treat the warm measurements as a local reference, since provider latency and system load affect each request.
 
 ## Discovery and selection
 
