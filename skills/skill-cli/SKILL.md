@@ -1,6 +1,6 @@
 ---
 name: skill-cli
-description: Discover, inspect, and invoke MCP tools or OpenAPI/HTTP operations through skill-cli without loading every tool schema into model context.
+description: Discover, inspect, and invoke MCP tools or OpenAPI/HTTP operations through skill-cli. Run multi-call workflows in a script and return one summary to the agent.
 ---
 
 # Skill CLI
@@ -33,3 +33,9 @@ Schema call --dry-run returns the validated full contract/contractHash/invoked:f
 Stdout is one JSON envelope, failures exit nonzero, pretty is for humans. Inspect structured content and supplier business status inside text JSON: outer ok:true does not prove business success. Correct inputs within user intent. Timeout/disconnect/output failure may follow execution: inspect state and existing IDs before repeating a mutation. Calls never automatically replay.
 
 Import a Skill Conf URL once to install its providers and OpenAPI snapshots. Use `--conf NAME` to select one installation or `--conf FILE_OR_URL` to use a specific configuration. Read [catalog.md](references/catalog.md) for source authentication or legacy `--catalog` execution. Supply secrets through trusted references.
+
+## Run several calls
+
+For a sequence, loop, or page scan, run one script through the shell. Use [the Python helper](scripts/workflow.py) to pass JSON between calls without printing intermediate responses. Inspect the exact operations once, check provider business status in the script, then read its one JSON summary. Keep the user's profile and approval scope. On a failure with an unknown outcome, check upstream state before repeating a write.
+
+Read [workflow examples and output](references/workflows.md) for a working OpenAPI-to-MCP example, bounded pagination, and recovery steps.

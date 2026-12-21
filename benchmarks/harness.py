@@ -4,9 +4,12 @@ import collections
 import json
 import os
 import pathlib
+import secrets
+import socket
 import subprocess
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 
 ROOT=pathlib.Path(__file__).resolve().parent.parent
@@ -36,10 +39,10 @@ class Peer:
     def __enter__(self):return self
     def __exit__(self,*_):self.close()
 
-def cli(config,argv,stdin=None,gateway=None):
+def cli(config,argv,stdin=None,gateway=None,env=None):
     command=[str(CLI),'--config',str(config),'--timeout','25s']
     if gateway:command+=['--gateway',gateway]
-    p=subprocess.run(command+argv,input=stdin,capture_output=True,text=True,encoding='utf-8',timeout=35,**CREATE_FLAGS)
+    p=subprocess.run(command+argv,input=stdin,capture_output=True,text=True,encoding='utf-8',timeout=35,env=env,**CREATE_FLAGS)
     try:response=json.loads(p.stdout)
     except ValueError:raise RuntimeError('CLI returned invalid JSON: '+p.stderr[:300])
     return dict(exit_code=p.returncode,response=response,stdout=p.stdout)
@@ -55,8 +58,51 @@ def brief(c):
     return {k:v for k,v in c.items() if k not in ['inputSchema','outputSchema']}
 
 @contextlib.contextmanager
-def replay(snapshot,directory,delay_ms=0,metrics=None):
-    """Expose captured public schemas as local MCP. No calls reach upstream."""
+def serve(config, *, binary=CLI, options=(), env=None):
+    """Start an authenticated loopback Runtime for one benchmark."""
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        address = f"127.0.0.1:{listener.getsockname()[1]}"
+    endpoint = f"http://{address}"
+    token = secrets.token_urlsafe(32)
+    child_env = dict(os.environ if env is None else env, SKILL_CLI_GATEWAY_TOKEN=token)
+    child_env.pop("SKILL_CLI_GATEWAY_ADMIN_TOKEN", None)
+    command = [str(binary), "--conf", str(config), *options, "serve", "--listen", address]
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    request = urllib.request.Request(
+        f"{endpoint}/v1/invoke", data=b'{"action":"list"}',
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+    )
+    with subprocess.Popen(
+        command, env=child_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        **CREATE_FLAGS,
+    ) as process:
+        try:
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    raise RuntimeError("serve exited during startup")
+                try:
+                    with opener.open(request, timeout=0.3) as response:
+                        if response.status == 200:
+                            break
+                except OSError:
+                    time.sleep(0.03)
+            else:
+                raise RuntimeError("serve did not become ready")
+            yield endpoint, child_env
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+
+
+@contextlib.contextmanager
+def replay(snapshot,directory,delay_ms=0,metrics=None,*,tool_results=None):
+    """Expose local MCP schemas and optional canned results."""
     catalogs=snapshot['catalogs']
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*_):pass
@@ -84,6 +130,13 @@ def replay(snapshot,directory,delay_ms=0,metrics=None):
                     if metrics:metrics.end_list()
                 return
             elif method=='ping':out['result']={}
+            elif method == 'tools/call' and tool_results is not None:
+                name = request.get('params', {}).get('name')
+                tool_id = f'{provider}.{name}'
+                if tool_id not in tool_results:
+                    out['error'] = {'code': -32602, 'message': 'unknown fixture tool'}
+                else:
+                    out['result'] = tool_results[tool_id]
             else:out['error']={'code':-32601,'message':'selection-only replay: invocation unavailable'}
             self.reply(200,out)
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.daemon_threads=True
