@@ -430,6 +430,25 @@ stdout 是一条 ok/data 或 ok:false/error/code/hint/data JSON；失败退出�
 
 选择字段、存储或打印失败可能发生在调用之后。保留原结果/恢复 ID，不因此重复 mutation；认证失败不自动登录、升权或重放。
 
+### 在 Python 脚本中执行多次调用
+
+Claude Code 或 Codex 可以通过一次终端调用运行 Python 脚本。脚本读取每次调用的 JSON，将所需字段传给下一步，最后输出一条摘要。模型只需读取摘要。每次业务请求仍由 skill-cli 执行，并使用当前配置和凭据。
+
+从仓库根目录启动示例服务 `go run ./examples/demo-server --listen 127.0.0.1:8080`，然后在另一个终端执行。命令适用于 Bash 和 PowerShell。
+
+```bash
+python skills/skill-cli/scripts/pet_message.py --conf examples/demo.json --id 42
+python skills/skill-cli/scripts/record_summary.py --conf examples/pagination.json
+```
+
+第一个示例把 OpenAPI 返回的宠物名传给 MCP 工具。第二个示例按配置分页，只输出记录和页数。将第二条命令加上 `--max-pages 1` 可查看失败摘要。
+
+```json
+{"ok":false,"step":"recordsapi.listRecords","code":"PAGINATION_LIMIT","next_action":"review_pagination_limits"}
+```
+
+脚本失败时退出码为 1。按服务规则检查业务状态。写入结果不明时，先用已有记录或任务 ID 核对服务端状态。参见 [Python 辅助函数、输入和输出约定](../skills/skill-cli/references/workflows.md)。
+
 ## 6. 凭据与 OAuth
 
 ### Headers、env 与 Keyring

@@ -6,6 +6,28 @@ This suite compares capability discovery and selection with the same tool catalo
 2. Does the **same model** select the right capabilities (model precision/recall)?
 3. How many tokens are visible or billed, including instructions and discovery overhead?
 
+## Workflow invocation
+
+[workflow_invocation.py](workflow_invocation.py) measures repeated calls to the same small local MCP tool. It uses the Python standard library and checks MCP request counts and response values. From the repository root, build and run:
+
+```sh
+go build -o bin/skill-cli ./cmd/skill-cli
+python benchmarks/workflow_invocation.py --cli bin/skill-cli --warmup 5 --repeats 60
+```
+
+On Windows, use `bin/skill-cli.exe` in both commands. The runner starts a loopback fixture and an authenticated `serve` process with a temporary token. It rotates mode order, excludes warmup samples, and reports median and nearest-rank P95.
+
+| Mode | P50 | P95 | MCP initializations in 60 samples |
+| --- | ---: | ---: | ---: |
+| `version`, process startup baseline | 96.65 ms | 122.49 ms | 0 |
+| Direct CLI to MCP | 110.43 ms | 136.33 ms | 60 |
+| CLI to warm `serve` | 104.15 ms | 127.67 ms | 0 |
+| Python HTTP connection to warm `serve` | 2.93 ms | 3.74 ms | 0 |
+
+Measured on Windows with five warmup calls per mode and the CLI built from `efeafe4`. Each invocation mode made 60 MCP tool calls. The shared Runtime initialized one MCP session during warmup. The CLI-to-`serve` mode starts a new client process for each call. The Python HTTP mode reuses a single connection to the same authenticated local service. These timings cover a small loopback fixture on one host. External network latency, provider processing, and model token use are outside this measurement.
+
+## Discovery and selection
+
 The current [ten-server results](RESULTS-10.md) cover **10 MCP servers, two OpenAPI sources, 46 operations and 80 tasks**, with local BM25 ranking, a metadata ablation, compact listings and an SDK/CLI parity control. The [three-server results](RESULTS.md) remain a historical baseline. A transport smoke test is not scored as model accuracy.
 
 [GLM-5.3 medium measurements](RESULTS-GLM53.md) separately report 20 paired model-selection tasks, six controlled end-to-end tasks and eight real read-only gateway checks. They include provider-reported usage, strict final-format failures and explicit billing-completeness limits.

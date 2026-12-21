@@ -47,6 +47,8 @@ jobs:
       - run: python -m unittest discover -s scripts -p "test_verify_release*.py" -v
       - run: python -m unittest discover -s scripts -p "test_service_gateway*.py" -v
       - run: python scripts/smoke.py
+      - run: python scripts/workflow_smoke.py
+      - run: python benchmarks/workflow_invocation.py --warmup 1 --repeats 2
       - run: python scripts/openapi_upload_smoke.py
       - run: python scripts/openapi_sse_smoke.py
       - run: python scripts/async_task_smoke.py

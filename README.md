@@ -88,7 +88,7 @@ skill-cli --config examples/demo.json call demo.add a=2 b=3
 skill-cli --config examples/demo.json call rest /files/download -o ./download.bin
 ```
 
-The packaged [agent skill](skills/skill-cli/SKILL.md) routes agents to only the reference they need. The [standalone service gateway](examples/service-gateway/README.md) connects the optional collection protocol to a trusted Runtime. It is a single-identity reference, not a production authorization service.
+The packaged [agent skill](skills/skill-cli/SKILL.md) routes agents to the reference they need. [Workflow examples](skills/skill-cli/references/workflows.md) show how Claude Code and Codex can pass results between calls inside one Python script and read one JSON summary. The [standalone service gateway](examples/service-gateway/README.md) connects the optional collection protocol to a trusted Runtime. It is a single-identity reference, not a production authorization service.
 
 ## Build and verify
 

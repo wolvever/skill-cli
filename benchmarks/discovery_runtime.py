@@ -5,46 +5,14 @@ import argparse
 import contextlib
 import hashlib
 import json
-import os
 import pathlib
 import platform
-import secrets
-import socket
 import statistics
-import subprocess
 import tempfile
 import time
-import urllib.error
-import urllib.request
 import tiktoken
 
-from harness import BENCH,ROOT,CLI,CREATE_FLAGS,Peer,ReplayMetrics,cli,compact,replay
-
-def free_port():
-    with socket.socket() as listener:listener.bind(('127.0.0.1',0));return listener.getsockname()[1]
-
-@contextlib.contextmanager
-def gateway(config,parallel,ttl):
-    endpoint='http://127.0.0.1:'+str(free_port());token=secrets.token_urlsafe(32)
-    old=os.environ.get('SKILL_CLI_GATEWAY_TOKEN');os.environ['SKILL_CLI_GATEWAY_TOKEN']=token
-    process=subprocess.Popen([str(CLI),'--config',str(config),'--discovery-concurrency',str(parallel),'--catalog-ttl',ttl,'serve','--listen',endpoint.removeprefix('http://')],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**CREATE_FLAGS)
-    try:
-        ready=False
-        for _ in range(100):
-            if process.poll() is not None:raise RuntimeError('gateway exited during startup')
-            try:
-                request=urllib.request.Request(endpoint+'/v1/invoke',data=b'{"action":"list"}',headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
-                with urllib.request.urlopen(request,timeout=.3) as response:ready=response.status==200
-                if ready:break
-            except (OSError,urllib.error.URLError):time.sleep(.03)
-        if not ready:raise RuntimeError('gateway did not start')
-        yield endpoint
-    finally:
-        process.terminate()
-        try:process.wait(timeout=5)
-        except subprocess.TimeoutExpired:process.kill();process.wait()
-        if old is None:os.environ.pop('SKILL_CLI_GATEWAY_TOKEN',None)
-        else:os.environ['SKILL_CLI_GATEWAY_TOKEN']=old
+from harness import BENCH,ROOT,CLI,Peer,ReplayMetrics,cli,compact,replay,serve
 
 def list_count(metrics):return metrics.snapshot()['methods'].get('tools/list',0)
 def percentile(values,fraction):return sorted(values)[int(fraction*(len(values)-1))]
@@ -56,14 +24,15 @@ def run(snapshot,output,delay_ms,repeats):
         for name,parallel,ttl,persistent in modes:
             metrics=ReplayMetrics()
             with replay(snapshot,temp,delay_ms=delay_ms,metrics=metrics) as config:
-                service=gateway(config,parallel,ttl) if persistent else contextlib.nullcontext(None)
-                with service as endpoint:
+                options=['--discovery-concurrency',str(parallel),'--catalog-ttl',ttl]
+                service=serve(config,options=options) if persistent else contextlib.nullcontext((None,None))
+                with service as (endpoint,env):
                     samples=[];rpc_counts=[];tokens=[]
                     for i in range(repeats+1):
                         before=list_count(metrics);started=time.perf_counter()
                         args=['search',query,'--limit','3']
                         if not endpoint:args=['--discovery-concurrency',str(parallel)]+args
-                        result=cli(config,args,gateway=endpoint);elapsed=1000*(time.perf_counter()-started)
+                        result=cli(config,args,gateway=endpoint,env=env);elapsed=1000*(time.perf_counter()-started)
                         if not result['response']['ok']:raise RuntimeError('discovery failed in '+name)
                         ids=[c['id'] for c in result['response']['data']]
                         if expected is None:expected=ids
@@ -73,7 +42,7 @@ def run(snapshot,output,delay_ms,repeats):
                     if rpc_counts!=expected_counts:raise RuntimeError('unexpected upstream work in '+name+': '+str(rpc_counts))
                     row=dict(mode=name,parallelism=parallel,catalog_ttl=ttl,persistent_sessions=persistent,first_ms=round(samples[0],3),repeat_p50_ms=round(statistics.median(samples[1:]),3),repeat_p95_ms=round(percentile(samples[1:],.95),3),samples_ms=[round(v,3) for v in samples],tools_list_per_request=rpc_counts,response_tokens=tokens,selected=expected,peak_tools_list_concurrency=metrics.snapshot()['peak'])
                     if endpoint and ttl!='0s':
-                        before=list_count(metrics);fresh=cli(config,['search',query,'--limit','3','--refresh'],gateway=endpoint)
+                        before=list_count(metrics);fresh=cli(config,['search',query,'--limit','3','--refresh'],gateway=endpoint,env=env)
                         row['refresh_tools_list_calls']=list_count(metrics)-before
                         if not fresh['response']['ok'] or row['refresh_tools_list_calls']!=providers:raise RuntimeError('refresh did not bypass cache')
                     if row['peak_tools_list_concurrency']>parallel:raise RuntimeError('discovery concurrency bound exceeded')
