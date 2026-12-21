@@ -51,6 +51,18 @@ func TestRankedDiscovery(t *testing.T) {
 	}
 }
 
+func TestFuzzySearchScoresSharedWordsPerQueryTerm(t *testing.T) {
+	index := NewSearchIndex([]Capability{
+		{ID: "docs.first", Description: "Framework reference"},
+		{ID: "docs.second", Description: "Framework documentation"},
+		{ID: "docs.third", Description: "Documentation reference"},
+	}, nil)
+	want := []string{"docs.second", "docs.third", "docs.first"}
+	if got := searchIDs(index.Search("framewok documentaton")); !reflect.DeepEqual(got, want) {
+		t.Fatalf("search order %v, want %v", got, want)
+	}
+}
+
 type rankedFixture struct{}
 
 func (*rankedFixture) Discover(context.Context) ([]Capability, error) {
