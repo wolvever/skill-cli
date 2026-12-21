@@ -73,6 +73,22 @@ def run(cli, demo):
                     "ok": False, "step": "demo.fail", "code": "TOOL_ERROR",
                     "next_action": "inspect_outcome",
                 }, stored=True)
+                requests = [
+                    {"action": "call", "target": "pets.getPet", "args": {"id": "42"}},
+                    {"action": "call", "target": "demo.add", "args": {"a": 2, "b": 3}},
+                    {"action": "call", "target": "demo.add", "args": {"a": 5, "b": 4}},
+                ]
+                session = subprocess.run(
+                    [str(cli), "--conf", str(config), "serve", "--stdio"],
+                    input="".join(json.dumps(request) + "\n" for request in requests),
+                    env=env, encoding="utf-8", capture_output=True, timeout=20, **CREATE_FLAGS,
+                )
+                assert session.returncode == 0, session
+                replies = [json.loads(line) for line in session.stdout.splitlines()]
+                assert len(replies) == 3 and all(reply["ok"] for reply in replies), replies
+                assert replies[0]["data"]["body"]["name"] == "Mochi"
+                assert replies[1]["data"]["structuredContent"]["sum"] == 5
+                assert replies[2]["data"]["structuredContent"]["sum"] == 9
             finally:
                 if server.poll() is None:
                     server.terminate()

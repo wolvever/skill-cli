@@ -50,3 +50,31 @@ Place your script next to [workflow.py](../scripts/workflow.py) or import the he
 Read the failed step and keep any known operation, task, or upstream ID. `inspect_contract` calls for checking the named operation and its inputs. For `check_provider_auth` or `check_provider_permissions`, check the user's existing provider identity and ask the user to complete authorization if needed. For `inspect_outcome`, use a read-only check before repeating a write. If detailed diagnostics are needed after a write, use the existing ID or result. Repeating the call can repeat its effect.
 
 A sequence runs each CLI call in its own process. Start with this mode. The [local invocation benchmark](../../../benchmarks/README.md#workflow-invocation) measures when a warm `serve` process reduces repeated MCP setup.
+
+## Reuse one process for many calls
+
+A script can start `skill-cli --conf FILE serve --stdio` as a child. It sends one JSON request per line and reads one compact JSON reply per line. The first request may start a provider or load its definition. The same child reuses that state for later calls. Close stdin to release the runtime and its connections.
+
+```python
+import json
+import subprocess
+
+with subprocess.Popen(
+    ["skill-cli", "--conf", "examples/demo.json", "serve", "--stdio"],
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    text=True, encoding="utf-8", bufsize=1,
+) as session:
+    def call(target, args):
+        req = {"action": "call", "target": target, "args": args}
+        session.stdin.write(json.dumps(req) + "\n")
+        session.stdin.flush()
+        reply = json.loads(session.stdout.readline())
+        if not reply["ok"]:
+            raise SystemExit(reply.get("code", "CALL_FAILED"))
+        return reply["data"]["structuredContent"]
+
+    subtotal = call("demo.add", {"a": 2, "b": 3})["sum"]
+    print(json.dumps(call("demo.add", {"a": subtotal, "b": 4})))
+```
+
+Run the demo provider first. The result is `{"sum":9}`. The child uses the config and credentials selected at startup and opens no listener. Each request uses the normal runtime limits and provider permissions. The interface handles runtime operations such as `list`, `search`, `describe`, `plan`, `call`, and configured HTTP `request`. Handle per-request failures using `ok` and `code`. Filter responses in the calling script.
