@@ -6,6 +6,8 @@ This suite compares capability discovery and selection with the same tool catalo
 2. Does the **same model** select the right capabilities (model precision/recall)?
 3. How many tokens are visible or billed, including instructions and discovery overhead?
 
+[API retrieval](API-RETRIEVAL.md) compares ranking quality and warm latency from 10 to 100,000 tools.
+
 ## Workflow invocation
 
 [workflow_invocation.py](workflow_invocation.py) measures repeated calls to the same small local MCP tool. It uses the Python standard library and checks MCP request counts and response values. From the repository root, build and run:

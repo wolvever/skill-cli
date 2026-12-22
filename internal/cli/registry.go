@@ -143,8 +143,8 @@ func executeLocal(ctx context.Context, o *options, req capability.Request) (any,
 		o.describeCompact && named && cfg.Providers[provider].Type == "openapi" {
 		return executeConfiguredRequest(ctx, o, cfg, req)
 	}
-	if req.Match != "" && req.Match != "ranked" && req.Match != "substring" {
-		return nil, capability.InvalidArgument("match must be ranked or substring")
+	if err := req.ValidateSearchMatch(); err != nil {
+		return nil, err
 	}
 	if req.ReadOnly && (req.Action != "search" || req.ProvidersOnly) {
 		return nil, capability.InvalidArgument("readOnly requires a search for operations")
@@ -242,7 +242,8 @@ func executeLocal(ctx context.Context, o *options, req capability.Request) (any,
 		return missingTarget(records, req.Target, true)
 	}
 	if req.Action == "search" {
-		if req.Match == "substring" {
+		switch req.Match {
+		case "substring":
 			matched := []capability.Capability{}
 			for _, c := range all {
 				if strings.Contains(strings.ToLower(c.ID+" "+c.Description), strings.ToLower(req.Query)) {
@@ -250,7 +251,13 @@ func executeLocal(ctx context.Context, o *options, req capability.Request) (any,
 				}
 			}
 			all = matched
-		} else {
+		case "api":
+			index, err := capability.NewAPISearchIndex(all, cfg.Providers, cfg.SearchAliases)
+			if err != nil {
+				return nil, err
+			}
+			all = index.Search(req.Query, req.Limit)
+		default:
 			index, err := capability.NewSearchIndexWithAliases(all, cfg.Providers, cfg.SearchAliases)
 			if err != nil {
 				return nil, err

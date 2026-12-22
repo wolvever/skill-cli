@@ -172,8 +172,8 @@ func executeCatalog(ctx context.Context, o *options, req capability.Request) (an
 	if req.Refresh {
 		return nil, capability.InvalidArgument("remote catalog metadata is revalidated on every use; --refresh is native-mode only")
 	}
-	if req.Match != "" && req.Match != "ranked" && req.Match != "substring" {
-		return nil, capability.InvalidArgument("match must be ranked or substring")
+	if err := req.ValidateSearchMatch(); err != nil {
+		return nil, err
 	}
 	if req.Limit < 0 {
 		return nil, capability.InvalidArgument("limit must not be negative")
@@ -188,7 +188,7 @@ func executeCatalog(ctx context.Context, o *options, req capability.Request) (an
 	defer client.CloseIdleConnections()
 	if (req.Action == "search" && req.Target == "") || (req.Action == "list" && req.Target == "") {
 		if req.Match != "" && req.Match != "ranked" {
-			return nil, capability.InvalidArgument("global catalog search uses server ranking; omit --match substring")
+			return nil, capability.InvalidArgument("global catalog search uses server ranking; select a skill with --provider to use --match api or substring")
 		}
 		limit := req.Limit
 		if limit == 0 {
@@ -212,7 +212,8 @@ func executeCatalog(ctx context.Context, o *options, req capability.Request) (an
 		}
 		caps := catalogCapabilities(skill)
 		if req.Action == "search" {
-			if req.Match == "substring" {
+			switch req.Match {
+			case "substring":
 				selected := []capability.Capability{}
 				for _, v := range caps {
 					if strings.Contains(strings.ToLower(v.ID+" "+v.Description), strings.ToLower(req.Query)) {
@@ -220,7 +221,13 @@ func executeCatalog(ctx context.Context, o *options, req capability.Request) (an
 					}
 				}
 				caps = selected
-			} else {
+			case "api":
+				index, err := capability.NewAPISearchIndex(caps, nil, nil)
+				if err != nil {
+					return nil, err
+				}
+				caps = index.Search(req.Query, req.Limit)
+			default:
 				caps = capability.NewSearchIndex(caps, nil).Search(req.Query)
 			}
 		}

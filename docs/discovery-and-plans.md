@@ -13,6 +13,14 @@ Installed provider records contain definitions/source and eligible public Capabi
 
 BM25 is implemented in Go with identifier splitting, bounded Chinese fragments and configured one-pass terminology aliases. No SQLite/model/search service is needed. Candidates are lexical evidence, not business authority. Missing names yield bounded suggestions, not automatic execution. Best-effort retains items/completeness/failures; a failed provider is not a negative search result.
 
+```bash
+skill-cli search "check video generation status" --match api --limit 5
+```
+
+The optional `api` mode combines action and resource matches with lexical postings. It uses operation IDs, descriptions, and available protocol metadata. Tools without route or schema metadata can still match by name and description. `ranked` remains the default. Use `--provider` to search the operations of one remote catalog entry.
+
+A persistent Runtime with a positive `--catalog-ttl` retains one API index for the most recent cacheable provider and read-only scope. It reuses the index while all its public source catalogs remain valid. An expired, refreshed or changed catalog causes a rebuild. Private and stdio catalogs follow live discovery. See the [API retrieval benchmark](../benchmarks/API-RETRIEVAL.md).
+
 ```sh
 skill-cli --config examples/demo.json call demo.add a=2 b=3 --dry-run
 skill-cli --config examples/demo.json call demo.add a=2 b=3 --expect-contract sha256:REPLACE_WITH_RETURNED_HASH

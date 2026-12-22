@@ -1,0 +1,117 @@
+# split|family|query|accepted tool IDs (comma-separated, empty means unsupported)
+dev|action|create a new issue in a GitHub project|github.createIssue
+dev|action|show GitHub issues in one repository|github.listIssues
+dev|media|generate a picture from a prompt|openai.generateImage,google.generateImage,fal.submitImage
+dev|media|make a video from text|google.generateVideo,fal.submitVideo
+dev|media|write a text response to instructions|openai.generateText,anthropic.generateText,google.generateText
+dev|lifecycle|check Veo video status by operation id|google.getVideoOperation
+dev|provider|Slack channel post message|slack.sendMessage
+dev|lifecycle|check the textual transcript of an audio recording by transcribing the file|openai.transcribeAudio
+dev|safety|read the list of messages in Slack without deleting anything|slack.readHistory
+dev|action|list pull requests on GitHub|github.listPullRequests
+dev|action|look up one known issue by issue number|github.getIssue
+dev|provider|create a new Feishu task|feishu.createTask
+dev|negative|generate a three dimensional CAD mesh|
+dev|negative|get the remaining battery on my electric scooter|
+dev|negative|query restaurant health inspection records|
+core|media|Generate a still illustration from a written scene description.|openai.generateImage,google.generateImage,fal.submitImage
+core|media|Turn a prompt into a short moving clip.|google.generateVideo,fal.submitVideo
+core|media|Make a backing track with a steady beat for this scene.|google.generateMusic,elevenlabs.composeMusic
+core|media|Generate the body of a short prose answer using a model.|openai.generateText,anthropic.generateText,google.generateText
+core|media|用文字描述画一张宣传海报。|openai.generateImage,google.generateImage,fal.submitImage
+core|media|把这张图做成五秒动态短片。|google.generateVideo,fal.submitVideo
+core|media|为这段宣传片谱一首无歌词的背景曲。|google.generateMusic,elevenlabs.composeMusic
+core|media|根据提纲写一段产品介绍文字。|openai.generateText,anthropic.generateText,google.generateText
+core|action|Open a bug ticket in this GitHub repository.|github.createIssue
+core|action|Show the open bug reports in this GitHub repository.|github.listIssues
+core|action|Locate an implementation by looking up a symbol in source code.|github.searchCode
+core|action|给这个 GitHub 仓库新建一个缺陷工单。|github.createIssue
+core|action|列出这个 GitHub 仓库还没关闭的问题。|github.listIssues
+core|action|在 GitHub 源码里查找这个函数。|github.searchCode
+core|lifecycle|Is my Veo render finished already? I have the operation name.|google.getVideoOperation
+core|lifecycle|拿着已有的 Veo operation ID 查询视频生成进度。|google.getVideoOperation
+core|media|I need the spoken words in this recording as a written transcript.|openai.transcribeAudio
+core|media|把录音里的话转录成文字。|openai.transcribeAudio
+core|provider|Post this reminder in a Slack conversation.|slack.sendMessage
+core|provider|给 Slack 频道发一条提醒。|slack.sendMessage
+core|typo|genrate an imge from my prmot using OpenAI|openai.generateImage
+core|typo|find srouce cdoe in GitHub|github.searchCode
+core|typo|check my Veo vidio genration statuz|google.getVideoOperation
+core|exact|github.createIssue|github.createIssue
+core|exact|google.getVideoOperation|google.getVideoOperation
+core|safety|Read the issues in this repo without creating or closing anything.|github.listIssues
+core|safety|只查看已有的视频生成结果进度，不要重新发起生成。|google.getVideoOperation,fal.getVideoStatus
+core|negative|Turn a photograph into a 3D mesh that I can rotate.|
+core|negative|Order a pizza for delivery.|
+core|negative|Convert the music composition to sheet notation.|
+core|negative|查询附近药店的营业时间。|
+hold|action|Find open tickets across repositories owned by our GitHub org.|github.searchIssues
+hold|action|Fetch issue number 42 from this GitHub repository.|github.getIssue
+hold|action|Close the existing GitHub issue and change its labels.|github.updateIssue
+hold|action|Leave a comment on a GitHub issue.|github.addIssueComment
+hold|action|Read the list of comments already on this GitHub issue.|github.listIssueComments
+hold|action|Propose merging my feature branch by opening a GitHub pull request.|github.createPullRequest
+hold|action|Show all outstanding GitHub PRs for this repository.|github.listPullRequests
+hold|action|Retrieve pull request number 17 with its mergeability fields.|github.getPullRequest
+hold|action|Merge this existing PR into its base branch.|github.mergePullRequest
+hold|action|Read the GitHub commit history for a branch.|github.listCommits
+hold|action|Use this SHA to view the details and diff of one commit.|github.getCommit
+hold|action|列出 GitHub 仓库所有分支。|github.listBranches
+hold|action|从指定提交创建 GitHub 分支。|github.createBranch
+hold|action|Search GitHub for repos that mention command-line tooling in the description.|github.searchRepositories
+hold|action|按路径读取 Github 仓库里 README 文件的内容。|github.getFileContents
+hold|action|Dispatch the repository's GitHub Actions workflow on this ref.|github.triggerWorkflow
+hold|action|查看已经开始的 GitHub Actions 运行列表。|github.listWorkflowRuns
+hold|lifecycle|Retrieve the saved OpenAI response by its response ID.|openai.getResponse
+hold|action|Estimate Anthropic's message input token count before generating a reply.|anthropic.countTokens
+hold|action|统计 Gemini 请求内容的 token 数。|google.countTokens
+hold|provider|使用 Claude API 生成一段回答。|anthropic.generateText
+hold|provider|用 Gemini 写一份邮件草稿。|google.generateText
+hold|provider|列出 OpenAI 可用的模型。|openai.listModels
+hold|media|Encode these sentences as a numeric embedding vector.|openai.createEmbedding
+hold|media|Read this sentence aloud using a chosen voice.|openai.generateSpeech,elevenlabs.speakText
+hold|media|换掉现有照片里的背景，保留原人物。|openai.editImage
+hold|provider|Generate a new still image with Imagen.|google.generateImage
+hold|provider|用 ElevenLabs 配乐，生成一首纯音乐。|elevenlabs.composeMusic
+hold|lifecycle|Retrieve the finished fal video file URL for this request ID.|fal.getVideoResult
+hold|lifecycle|Only check the status of my queued fal video job.|fal.getVideoStatus
+hold|provider|Post a chat notification to a Feishu recipient.|feishu.sendMessage
+hold|action|Show the Slack channel list for this workspace.|slack.listConversations
+hold|safety|Read the prior messages in this Slack channel and leave them as they are.|slack.readHistory
+hold|action|Remove the Slack message with this timestamp.|slack.deleteMessage
+hold|action|Edit the Slack message I already sent, using its timestamp.|slack.updateMessage
+hold|action|Read replies to this existing Slack discussion thread.|slack.getThread
+hold|action|Search past Slack messages for this exact phrase.|slack.searchMessages
+hold|action|在飞书创建个人待办事项，设置截止日期。|feishu.createTask
+hold|action|创建飞书任务清单以便之后在里面放多条待办。|feishu.createTasklist
+hold|action|查询我能访问的飞书待办列表。|feishu.listTasks
+hold|action|用 GUID 读取一个飞书待办的详情。|feishu.getTask
+hold|action|新建飞书云文档，带标题。|feishu.createDocument
+hold|action|读取现有飞书文档的纯文本内容。|feishu.readDocument
+hold|action|Find a Notion page by matching its title.|notion.searchPages
+hold|action|Filter the rows of an existing Notion data source by property.|notion.queryDataSource
+hold|action|Add a brand-new Notion page under a parent.|notion.createPage
+hold|action|Read the property values of one Notion page by ID.|notion.getPage
+hold|action|在现有 Notion 页面末尾追加内容块。|notion.addBlocks
+hold|action|List Google Drive files matching a filename and folder filter.|drive.listFiles
+hold|action|Read metadata for a single Drive file using its ID.|drive.getFile
+hold|action|Upload a file from my computer to Google Drive.|drive.uploadFile
+hold|action|Export a Google Docs file to PDF.|drive.exportDocument
+hold|action|Give a person reader access to this Drive file.|drive.grantPermission
+hold|safety|Show who can access this Drive file without adding access for anyone.|drive.listPermissions
+hold|action|查看下周 Google 日历的会议安排。|calendar.listEvents
+hold|action|在 Google 日历安排新会议，邀请参与者。|calendar.createEvent
+hold|action|删除已经安排好的 Google 日历事件。|calendar.deleteEvent
+hold|exact|notion.queryDataSource|notion.queryDataSource
+hold|typo|Githbu pull requset detials by number|github.getPullRequest
+hold|typo|qry rows in a Notoin databse|notion.queryDataSource
+hold|workflow|Generate a clip with Veo then check the generation's operation status.|google.generateVideo,google.getVideoOperation
+hold|workflow|新建一个 GitHub 工单，并在工单下添加评论。|github.createIssue,github.addIssueComment
+hold|negative|Deploy an Ethereum smart contract from this source text.|
+hold|negative|Create a music playlist on Spotify.|
+hold|negative|Convert this PDF to a spreadsheet with OCR.|
+hold|negative|Train a new model checkpoint from my whole dataset.|
+hold|negative|Create a new public LinkedIn post.|
+hold|negative|Print a boarding pass for my flight.|
+hold|negative|发送银行电汇给供应商。|
+hold|negative|申请并查询一份医疗保险索赔。|

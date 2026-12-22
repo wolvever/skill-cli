@@ -24,6 +24,8 @@ Install only an explicitly selected service with import SOURCE; name/type disamb
 
 Use a short query with the intended action, such as `show monitor configuration policy`. Search ranks lexical evidence and read/write intent. Use `search --read-only` when a trusted local provider has explicit `read_only` operations. Use discovered exact IDs and inspect the contract before calling. Best-effort output reports gaps in discovery.
 
+Use `skill-cli search "check video generation status" --match api --limit 5` to rank by API action and resource as well as text.
+
 ## Call once
 
 Prefer `call ID key=value`. JSON values infer types; --string preserves numeric strings/boolean text. Shell quoting alone does not force string type. Duplicate keys or mixing assignments with args fail. For complex input use --args @file.json; OpenAPI JSON body goes under body.

@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/wolvever/skill-cli/internal/credentials"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/wolvever/skill-cli/internal/credentials"
 )
 
 type Capability struct {
@@ -31,25 +32,27 @@ type Provider interface {
 	Close() error
 }
 type Runtime struct {
-	metrics        runtimeMetrics
-	config         Config
-	mu             sync.Mutex
-	providers      map[string]Provider
-	maxBytes       int64
-	credentials    *credentials.Resolver
-	options        RuntimeOptions
-	providerGates  map[string]chan struct{}
-	catalogGates   map[string]chan struct{}
-	catalogs       map[string]cachedCatalog
-	generations    map[string]uint64
-	discoverySlots chan struct{}
-	lifetime       context.Context
-	cancel         context.CancelFunc
-	initializing   sync.WaitGroup
-	closed         bool
-	cacheBytes     int64
-	closedDone     chan struct{}
-	retired        []*managedProvider
+	metrics             runtimeMetrics
+	config              Config
+	mu                  sync.Mutex
+	providers           map[string]Provider
+	maxBytes            int64
+	credentials         *credentials.Resolver
+	options             RuntimeOptions
+	providerGates       map[string]chan struct{}
+	catalogGates        map[string]chan struct{}
+	catalogs            map[string]cachedCatalog
+	nextCatalogSnapshot uint64
+	apiSearchCache      apiSearchCache
+	generations         map[string]uint64
+	discoverySlots      chan struct{}
+	lifetime            context.Context
+	cancel              context.CancelFunc
+	initializing        sync.WaitGroup
+	closed              bool
+	cacheBytes          int64
+	closedDone          chan struct{}
+	retired             []*managedProvider
 }
 
 func New(c Config, maxBytes int64) *Runtime {
@@ -101,6 +104,7 @@ func (r *Runtime) Close() {
 		providers = append(providers, p)
 	}
 	r.catalogs = map[string]cachedCatalog{}
+	r.apiSearchCache = apiSearchCache{}
 	r.cacheBytes = 0
 	r.mu.Unlock()
 	for _, p := range providers {
@@ -317,8 +321,8 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 	case "stats":
 		return map[string]any{"actions": r.Stats(), "catalog_cache": r.CatalogStats(), "latency_bucket_upper_ms": []any{1, 5, 20, 100, 500, 2000, 10000, "+Inf"}}, nil
 	case "list", "search":
-		if req.Match != "" && req.Match != "ranked" && req.Match != "substring" {
-			return nil, InvalidArgument("match must be ranked or substring")
+		if err := req.ValidateSearchMatch(); err != nil {
+			return nil, err
 		}
 		if req.ProvidersOnly {
 			return r.searchProviders(req)
@@ -365,9 +369,22 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 				return ok && (provider.CatalogSource != "" || len(provider.ReadOnly) == 0)
 			})
 		}
+		isAPISearch := req.Action == "search" && req.Match == "api"
+		if isAPISearch && !req.Refresh {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if index := r.cachedAPISearch(req); index != nil {
+				for range names {
+					r.recordCache("hit")
+				}
+				return apiSearchResult(index, req, []DiscoveryFailure{})
+			}
+		}
 		out := []Capability{}
 		failures := []DiscoveryFailure{}
-		for i, result := range r.discoverProviders(ctx, names, req.Refresh) {
+		catalogs := r.discoverProviders(ctx, names, req.Refresh)
+		for i, result := range catalogs {
 			name := names[i]
 			provider := r.config.Providers[name]
 			caps, err := result.caps, result.err
@@ -391,7 +408,15 @@ func (r *Runtime) Execute(ctx context.Context, req Request) (data any, err error
 			}
 		}
 		sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-		if req.Action == "search" {
+		if isAPISearch && (len(failures) < len(names) || len(names) == 0) {
+			index, err := NewAPISearchIndex(out, r.config.Providers, r.config.SearchAliases)
+			if err != nil {
+				return nil, err
+			}
+			r.cacheAPISearch(req, names, catalogs, index)
+			return apiSearchResult(index, req, failures)
+		}
+		if req.Action == "search" && !isAPISearch {
 			if req.Match == "substring" {
 				matches := []Capability{}
 				for _, c := range out {
