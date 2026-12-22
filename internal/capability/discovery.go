@@ -4,22 +4,25 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/wolvever/skill-cli/internal/hostutil"
 	"net/url"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/wolvever/skill-cli/internal/hostutil"
 )
 
 type cachedCatalog struct {
 	raw        []byte
 	expires    time.Time
 	generation uint64
+	snapshot   uint64
 }
 type catalogResult struct {
-	caps []Capability
-	err  error
+	caps     []Capability
+	err      error
+	snapshot uint64
 }
 
 // Cache only anonymous remote metadata. Dynamic/private credentials and stdio's
@@ -27,7 +30,8 @@ type catalogResult struct {
 // Those catalogs deliberately stay live instead of crossing identity contexts.
 func cacheEligible(c ProviderConfig) bool {
 	sourceCtx := hostutil.WithSourceAccess(context.Background(), c.sourceAccess)
-	if hostutil.HasSourceBinding(sourceCtx, c.Spec) || hostutil.HasSourceBinding(sourceCtx, c.CatalogSource) {
+	if hostutil.HasSourceBinding(sourceCtx, c.Spec) || hostutil.HasSourceBinding(sourceCtx, c.SpecBaseURL) ||
+		hostutil.HasSourceBinding(sourceCtx, c.CatalogSource) {
 		return false
 	}
 	if OAuthConfig(c) != nil || len(c.AuthBindings) > 0 || c.BearerCredential != "" || len(c.Headers) > 0 || len(c.HeaderCredentials) > 0 || len(c.Env) > 0 || len(c.EnvCredentials) > 0 || c.Transport == "stdio" {
@@ -54,13 +58,16 @@ func (r *Runtime) removeCached(name string) {
 	if entry, ok := r.catalogs[name]; ok {
 		r.cacheBytes -= int64(len(entry.raw))
 		delete(r.catalogs, name)
+		if r.apiSearchCache.snapshots[name] == entry.snapshot {
+			r.apiSearchCache = apiSearchCache{}
+		}
 	}
 }
-func (r *Runtime) storeCached(name string, entry cachedCatalog) {
+func (r *Runtime) storeCached(name string, entry cachedCatalog) uint64 {
 	r.removeCached(name)
 	size := int64(len(entry.raw))
 	if size > r.options.CatalogMaxBytes {
-		return
+		return 0
 	}
 	for r.cacheBytes+size > r.options.CatalogMaxBytes {
 		oldest := ""
@@ -71,12 +78,15 @@ func (r *Runtime) storeCached(name string, entry cachedCatalog) {
 			}
 		}
 		if oldest == "" {
-			return
+			return 0
 		}
 		r.removeCached(oldest)
 	}
+	r.nextCatalogSnapshot++
+	entry.snapshot = r.nextCatalogSnapshot
 	r.catalogs[name] = entry
 	r.cacheBytes += size
+	return entry.snapshot
 }
 func decodeCatalog(raw []byte) ([]Capability, error) {
 	var caps []Capability
@@ -86,6 +96,11 @@ func decodeCatalog(raw []byte) ([]Capability, error) {
 	return caps, err
 }
 func (r *Runtime) cached(name string, refresh bool) ([]Capability, bool) {
+	var snapshot uint64
+	return r.cachedWithSnapshot(name, refresh, &snapshot)
+}
+
+func (r *Runtime) cachedWithSnapshot(name string, refresh bool, snapshot *uint64) ([]Capability, bool) {
 	if refresh || r.options.CatalogTTL <= 0 || !cacheEligible(r.config.Providers[name]) {
 		r.recordCache("bypassed")
 		return nil, false
@@ -104,19 +119,25 @@ func (r *Runtime) cached(name string, refresh bool) ([]Capability, bool) {
 	caps, err := decodeCatalog(entry.raw)
 	if err == nil {
 		r.recordCache("hit")
+		*snapshot = entry.snapshot
 	} else {
 		r.recordCache("miss")
 	}
 	return caps, err == nil
 }
 func (r *Runtime) catalog(ctx context.Context, name string, refresh bool) ([]Capability, error) {
+	var snapshot uint64
+	return r.catalogWithSnapshot(ctx, name, refresh, &snapshot)
+}
+
+func (r *Runtime) catalogWithSnapshot(ctx context.Context, name string, refresh bool, snapshot *uint64) ([]Capability, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if _, ok := r.config.Providers[name]; !ok {
 		return nil, NewFault("NOT_FOUND", "unknown provider", "Run list to discover configured provider names.", nil)
 	}
-	if caps, ok := r.cached(name, refresh); ok {
+	if caps, ok := r.cachedWithSnapshot(name, refresh, snapshot); ok {
 		return caps, nil
 	}
 	r.mu.Lock()
@@ -141,7 +162,7 @@ func (r *Runtime) catalog(ctx context.Context, name string, refresh bool) ([]Cap
 	if refresh {
 		r.invalidateCatalog(name)
 	}
-	if caps, ok := r.cached(name, refresh); ok {
+	if caps, ok := r.cachedWithSnapshot(name, refresh, snapshot); ok {
 		return caps, nil
 	}
 	select {
@@ -188,7 +209,7 @@ func (r *Runtime) catalog(ctx context.Context, name string, refresh bool) ([]Cap
 		if err == nil && int64(len(raw)) <= r.maxBytes {
 			r.mu.Lock()
 			if !r.closed && generation == r.generations[name] {
-				r.storeCached(name, cachedCatalog{raw: raw, expires: time.Now().Add(r.options.CatalogTTL), generation: generation})
+				*snapshot = r.storeCached(name, cachedCatalog{raw: raw, expires: time.Now().Add(r.options.CatalogTTL), generation: generation})
 			}
 			r.mu.Unlock()
 			// Return the same JSON representation on misses and hits. A caller cannot
@@ -196,6 +217,7 @@ func (r *Runtime) catalog(ctx context.Context, name string, refresh bool) ([]Cap
 			if result, err := decodeCatalog(raw); err == nil {
 				return result, nil
 			}
+			*snapshot = 0
 		}
 	}
 	return caps, nil
@@ -222,7 +244,8 @@ func (r *Runtime) discoverProviders(ctx context.Context, names []string, refresh
 				if r.options.ProviderTimeout > 0 {
 					child, cancel = context.WithTimeout(ctx, r.options.ProviderTimeout)
 				}
-				results[i].caps, results[i].err = r.catalog(child, names[i], refresh)
+				result := &results[i]
+				result.caps, result.err = r.catalogWithSnapshot(child, names[i], refresh, &result.snapshot)
 				cancel()
 			}
 		}()

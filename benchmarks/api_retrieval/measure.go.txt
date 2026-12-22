@@ -1,0 +1,128 @@
+package capability
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+type apiBenchTool struct {
+	ID, Description, Method, Path, Inputs, Output string
+	DropMetadata                                 bool
+}
+
+type apiBenchQuery struct {
+	Index int
+	Text  string
+}
+
+func TestAPIIndexMeasurement(t *testing.T) {
+	runtime.GOMAXPROCS(1)
+	var input struct {
+		Tools   []apiBenchTool
+		Queries []apiBenchQuery
+	}
+	raw, err := os.ReadFile(os.Getenv("SKILL_CLI_BENCH_INPUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &input); err != nil {
+		t.Fatal(err)
+	}
+	mode := os.Getenv("SKILL_CLI_BENCH_MODE")
+	caps := make([]Capability, len(input.Tools))
+	for i, tool := range input.Tools {
+		c := Capability{ID: tool.ID, Description: tool.Description, Protocol: "openapi"}
+		if mode != "dropout" || !tool.DropMetadata {
+			properties := make(map[string]any)
+			for _, name := range strings.Fields(tool.Inputs) {
+				properties[name] = map[string]any{"type": "string"}
+			}
+			c.InputSchema = map[string]any{"type": "object", "properties": properties}
+			c.Annotations = map[string]any{"method": tool.Method, "path": tool.Path}
+		}
+		caps[i] = c
+	}
+	runtime.GC()
+	start := benchClock()
+	var search func(string) []Capability
+	switch mode {
+	case "ranked":
+		index := NewSearchIndex(caps, nil)
+		search = index.Search
+	case "api", "dropout":
+		index, err := NewAPISearchIndex(caps, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		search = func(query string) []Capability { return index.Search(query, 5) }
+	case "runtime":
+		search = apiBenchRuntime(t, caps)
+	default:
+		t.Fatalf("unknown mode %q", mode)
+	}
+	buildMS := benchClock() - start
+	_ = search(input.Queries[0].Text)
+	type sample struct {
+		Query int
+		IDs   []string
+		MS    float64
+	}
+	samples := make([]sample, 0, len(input.Queries))
+	for _, q := range input.Queries {
+		start := benchClock()
+		candidates := search(q.Text)
+		elapsed := benchClock() - start
+		ids := make([]string, 0, 5)
+		for _, hit := range candidates[:min(5, len(candidates))] {
+			ids = append(ids, hit.ID)
+		}
+		samples = append(samples, sample{q.Index, ids, elapsed})
+	}
+	raw, err = json.Marshal(struct {
+		BuildMS float64
+		Samples []sample
+	}{buildMS, samples})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("SKILL_CLI_BENCH_OUTPUT"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func apiBenchRuntime(t *testing.T, caps []Capability) func(string) []Capability {
+	t.Helper()
+	providers := map[string]ProviderConfig{}
+	groups := map[string][]Capability{}
+	for _, cap := range caps {
+		provider, op, _ := strings.Cut(cap.ID, ".")
+		cap.ID = op
+		providers[provider] = ProviderConfig{Type: "openapi"}
+		groups[provider] = append(groups[provider], cap)
+	}
+	const budget = 128 << 20
+	r := NewWithOptions(Config{Providers: providers}, budget, nil, RuntimeOptions{CatalogTTL: time.Hour})
+	t.Cleanup(r.Close)
+	for provider, ops := range groups {
+		raw, err := json.Marshal(ops)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.storeCached(provider, cachedCatalog{raw: raw, expires: time.Now().Add(time.Hour)})
+	}
+	return func(query string) []Capability {
+		hits, err := r.Execute(context.Background(), Request{Action: "search", Match: "api", Query: query, Limit: 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.apiSearchCache.index == nil {
+			t.Fatal("expected the Runtime to retain the index")
+		}
+		return hits.([]Capability)
+	}
+}

@@ -303,7 +303,7 @@ Calls are never automatically replayed. A timeout may have an unknown outcome.`
 	search.Flags().StringVar(&o.catalogCursor, "cursor", "", "Remote catalog continuation cursor")
 	search.Flags().StringVar(&provider, "provider", "", "Search only this provider")
 	search.Flags().IntVar(&limit, "limit", 10, "Maximum returned operations (0 returns all)")
-	search.Flags().StringVar(&match, "match", "ranked", "ranked (local BM25) or substring (legacy ID order)")
+	search.Flags().StringVar(&match, "match", "ranked", "ranked (BM25), api (action and resource), or substring (legacy ID order)")
 	search.Flags().BoolVar(&full, "full", false, "Include complete descriptions and annotations, without schemas")
 	search.Flags().BoolVar(&bestEffort, "best-effort", false, "Return data.items plus completeness and failed-provider codes when discovery is partial")
 	search.Flags().BoolVar(&providersOnly, "providers", false, "Search configured provider/skill descriptions without opening any server")
