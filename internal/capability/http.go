@@ -312,6 +312,12 @@ func decodeHTTPResult(status int, contentType string, b []byte) (HTTPResult, err
 	result := HTTPResult{Status: status, ContentType: contentType, Body: value}
 	if status < 200 || status >= 300 {
 		code, hint := "UPSTREAM_ERROR", "Inspect data.status and data.body before correcting or retrying the request."
+		if len(b) == 0 {
+			hint = "No response body is available. Check the provider status before resubmitting."
+			if status == http.StatusBadRequest || status == http.StatusUnprocessableEntity {
+				hint = "Check the operation schema for required fields and allowed values. No response body is available. Verify the provider status before resubmitting."
+			}
+		}
 		switch status {
 		case 401:
 			code, hint = "AUTH_FAILED", "Run auth status --check in the trusted host; check the provider credential and upstream token expiry."

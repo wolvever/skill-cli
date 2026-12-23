@@ -47,6 +47,39 @@ func TestStreamDefaultLeavesCallWithoutTotalDeadline(t *testing.T) {
 	}
 }
 
+func TestStreamStartupDeadline(t *testing.T) {
+	c := &cobra.Command{}
+	c.SetContext(context.Background())
+	f := addStreamFlags(c)
+	if err := c.Flags().Set("startup-timeout", "3m"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.begin(c, &options{}); err == nil {
+		t.Fatal("accepted startup-timeout without -N")
+	}
+	if err := c.Flags().Set("no-buffer", "true"); err != nil {
+		t.Fatal(err)
+	}
+	o := &options{}
+	c.Flags().DurationVar(&o.timeout, "timeout", 0, "")
+	for _, total := range []time.Duration{time.Minute, 5 * time.Minute} {
+		if err := c.Flags().Set("timeout", total.String()); err != nil {
+			t.Fatal(err)
+		}
+		stream, err := f.begin(c, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := stream.startupContext()
+		d, ok := ctx.Deadline()
+		cancel()
+		stream.cancel()
+		if !ok || d.Sub(stream.start) != min(3*time.Minute, total) {
+			t.Fatalf("total %s: start deadline %s", total, d.Sub(stream.start))
+		}
+	}
+}
+
 func TestStreamIncompatibleFlagsUseStderrBeforeAnyRequest(t *testing.T) {
 	t.Setenv("SKILL_CLI_HOME", t.TempDir())
 	var requests atomic.Int32
@@ -57,7 +90,7 @@ func TestStreamIncompatibleFlagsUseStderrBeforeAnyRequest(t *testing.T) {
 	defer server.Close()
 	for _, flags := range [][]string{
 		{"--pretty"}, {"--select", "/body"}, {"--dry-run"}, {"--store-result"}, {"--paginate"},
-		{"--timeout", "0s"}, {"--idle-timeout", "0s"}, {"--stream-format", "json"},
+		{"--startup-timeout", "0s"}, {"--timeout", "0s"}, {"--idle-timeout", "0s"}, {"--stream-format", "json"},
 		{"--invocation-id="}, {"--approval-credential="},
 	} {
 		c := NewCommand()
@@ -73,6 +106,25 @@ func TestStreamIncompatibleFlagsUseStderrBeforeAnyRequest(t *testing.T) {
 	}
 	if requests.Load() != 0 {
 		t.Fatalf("invalid options made %d requests", requests.Load())
+	}
+}
+
+func TestStreamRejectedInputDoesNotSuggestReadingMissingBody(t *testing.T) {
+	t.Setenv("SKILL_CLI_HOME", t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		io.WriteString(w, "private detail")
+	}))
+	defer server.Close()
+	c := NewCommand()
+	var out, diag bytes.Buffer
+	c.SetOut(&out)
+	c.SetErr(&diag)
+	c.SetArgs([]string{"call", server.URL, "-N"})
+	err := c.Execute()
+	var env capability.Envelope
+	if err == nil || out.Len() != 0 || json.Unmarshal(diag.Bytes(), &env) != nil || env.Code != "UPSTREAM_ERROR" || !bytes.Contains(diag.Bytes(), []byte("allowed values")) || bytes.Contains(diag.Bytes(), []byte("private detail")) || bytes.Contains(diag.Bytes(), []byte("data.body")) {
+		t.Fatalf("unexpected output: %s, %s", out.String(), diag.String())
 	}
 }
 

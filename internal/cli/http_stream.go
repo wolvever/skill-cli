@@ -18,12 +18,14 @@ type streamFlags struct {
 	enabled bool
 	format  string
 	idle    time.Duration
+	startup time.Duration
 }
 
 func addStreamFlags(c *cobra.Command) *streamFlags {
 	f := &streamFlags{}
 	c.Flags().BoolVarP(&f.enabled, "no-buffer", "N", false, "Write HTTP response bytes as they arrive; streaming has no default total timeout")
 	c.Flags().StringVar(&f.format, "stream-format", "raw", "With -N, write raw bytes or SSE events as ndjson")
+	c.Flags().DurationVar(&f.startup, "startup-timeout", streamStartupTimeout, "With -N, maximum time to load configuration, connect and receive response headers")
 	c.Flags().DurationVar(&f.idle, "idle-timeout", 0, "With -N, maximum gap between SSE payloads (default 90s for SSE); byte idle timeout for other media")
 	return f
 }
@@ -72,8 +74,8 @@ type streamInvocation struct {
 
 func (f *streamFlags) begin(c *cobra.Command, o *options) (*streamInvocation, error) {
 	if !f.enabled {
-		if c.Flags().Changed("stream-format") || c.Flags().Changed("idle-timeout") {
-			return nil, capability.InvalidArgument("stream-format and idle-timeout require -N")
+		if c.Flags().Changed("startup-timeout") || c.Flags().Changed("stream-format") || c.Flags().Changed("idle-timeout") {
+			return nil, capability.InvalidArgument("startup-timeout, stream-format and idle-timeout require -N")
 		}
 		return nil, nil
 	}
@@ -87,6 +89,9 @@ func (f *streamFlags) begin(c *cobra.Command, o *options) (*streamInvocation, er
 	}
 	if f.format != "raw" && f.format != "ndjson" {
 		return nil, capability.InvalidArgument("stream-format must be raw or ndjson")
+	}
+	if f.startup <= 0 {
+		return nil, capability.InvalidArgument("startup-timeout must be positive")
 	}
 	if c.Flags().Changed("idle-timeout") && f.idle <= 0 {
 		return nil, capability.InvalidArgument("idle-timeout must be positive")
@@ -102,7 +107,7 @@ func (f *streamFlags) begin(c *cobra.Command, o *options) (*streamInvocation, er
 		ctx, cancel = context.WithCancel(parent)
 	}
 	return &streamInvocation{
-		ctx: ctx, cancel: cancel, start: started, deadline: started.Add(streamStartupTimeout), id: id,
+		ctx: ctx, cancel: cancel, start: started, deadline: started.Add(f.startup), id: id,
 		options: capability.StreamOptions{Writer: c.OutOrStdout(), NDJSON: f.format == "ndjson", IdleTimeout: f.idle},
 	}, nil
 }
