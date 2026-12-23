@@ -118,7 +118,9 @@ func newCommandWithStore(store credentials.Store) *cobra.Command {
 	root.Flags().StringVar(&configDigest, "sha256", "", "Expected SHA-256 of normalized configuration snapshot; requires --out")
 	root.Long = `One CLI for progressive capability discovery and JSON invocation.
 
-Start with list, search, describe, then call. Operational results are one JSON
+Use list for providers and list --tools for operations across providers.
+The latter may connect to all configured services. Use search to narrow the
+results and describe to inspect the selected inputs. Operational results are one JSON
 envelope on stdout: {"ok":true,"data":...} or {"ok":false,"error":...}.
 Failures exit 1, including MCP isError results. With call -N, stdout carries the
 stream and errors go to stderr. Help and version are plain text.

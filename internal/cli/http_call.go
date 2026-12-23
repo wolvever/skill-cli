@@ -29,7 +29,7 @@ func unifiedCallCommand(o *options) *cobra.Command {
 	var argsText, expected string
 	var stringsArgs []string
 	var dry bool
-	c.Flags().StringVar(&argsText, "args", "{}", "Operation JSON object, @file or stdin marker")
+	c.Flags().StringVar(&argsText, "args", "{}", "JSON object, @file or - for stdin. Put OpenAPI request fields under body")
 	c.Flags().StringArrayVar(&stringsArgs, "string", nil, "Operation string key=value without type inference")
 	c.Flags().BoolVar(&dry, "dry-run", false, "Inspect a schema contract or validate an HTTP request without invoking")
 	c.Flags().StringVar(&expected, "expect-contract", "", "Require the contractHash from call --dry-run")
