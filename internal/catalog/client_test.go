@@ -29,6 +29,14 @@ func newClient(t *testing.T, base, token, dir string, max int64) *catalog.Client
 	return c
 }
 
+func TestRejectInvalidBearerToken(t *testing.T) {
+	for _, token := range []string{"two words", "token\n", "\u00a0", "\x7f"} {
+		if _, err := catalog.New(catalog.Options{BaseURL: "https://example.com/api/v1/skills", Token: token, CacheDir: t.TempDir()}); err == nil {
+			t.Fatal("accepted invalid bearer token")
+		}
+	}
+}
+
 func TestLazySearchAndPersistentConditionalConfiguration(t *testing.T) {
 	var searches, gets, notModified atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

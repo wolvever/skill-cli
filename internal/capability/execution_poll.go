@@ -8,11 +8,11 @@ import (
 	"net"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/wolvever/base-go/sdk"
 	"github.com/wolvever/skill-cli/internal/jsonpointer"
 )
 
@@ -239,11 +239,5 @@ func pollHTTPResponse(client *http.Client, req *http.Request, limit int64) (HTTP
 }
 
 func pollRetryAfter(raw string) time.Duration {
-	if seconds, err := strconv.ParseUint(raw, 10, 32); err == nil {
-		return time.Duration(seconds) * time.Second
-	}
-	if date, err := http.ParseTime(raw); err == nil {
-		return max(0, time.Until(date))
-	}
-	return 0
+	return sdk.RetryAfterDelay(raw, time.Now())
 }

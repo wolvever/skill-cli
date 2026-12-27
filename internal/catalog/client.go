@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+	"github.com/wolvever/base-go/sdk"
 	"github.com/wolvever/skill-cli/internal/capability"
 	"github.com/wolvever/skill-cli/internal/hostutil"
 )
@@ -30,6 +31,7 @@ type Options struct {
 	MaxBytes                 int64
 }
 type Client struct {
+	sign                         sdk.Signer
 	base, token, cache, identity string
 	http                         *http.Client
 	maxBytes                     int64
@@ -111,8 +113,9 @@ func New(o Options) (*Client, error) {
 	if u.Scheme != "https" && u.Scheme != "http" {
 		return nil, fault("CONFIG_ERROR", "catalog requires HTTP or HTTPS", "Use the explicitly configured gateway address.")
 	}
-	if !validText(o.Token, 64<<10) {
-		return nil, fault("AUTH_REQUIRED", "gateway credential is unset or invalid", "Supply a nonempty single-line gateway token through a trusted credential source.")
+	sign, err := sdk.NewBearerSigner(o.Token)
+	if err != nil || len(o.Token) > 64<<10 {
+		return nil, fault("AUTH_REQUIRED", "gateway credential is unset or invalid", "Supply a printable ASCII token without spaces through a trusted credential source.")
 	}
 	if o.MaxBytes == 0 {
 		o.MaxBytes = 16 << 20
@@ -139,7 +142,7 @@ func New(o Options) (*Client, error) {
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return errors.New("gateway redirects are refused") }
 	base := strings.TrimRight(o.BaseURL, "/")
 	identity := hash(base + "\x00" + o.Token)
-	return &Client{base: base, token: o.Token, cache: filepath.Join(o.CacheDir, hash(base), identity), identity: identity, http: &h, maxBytes: o.MaxBytes}, nil
+	return &Client{sign: sign, base: base, token: o.Token, cache: filepath.Join(o.CacheDir, hash(base), identity), identity: identity, http: &h, maxBytes: o.MaxBytes}, nil
 }
 
 func decode(data []byte, v any) error {
@@ -170,7 +173,9 @@ func (c *Client) requestHeaders(ctx context.Context, method, path string, query 
 		return nil, invalidResponse()
 	}
 	hostutil.SetRequestID(req)
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	if err := c.sign(req); err != nil {
+		return nil, err
+	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
