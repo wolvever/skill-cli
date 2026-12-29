@@ -107,6 +107,11 @@ func (t *authTransport) authenticate(r *http.Request) error {
 		}
 		r.Header.Set(name, value)
 	}
+	if t.cfg.Type == "mcp" && t.cfg.Transport == "http" && t.cfg.OAuth == nil &&
+		t.cfg.BearerCredential == "" && len(t.cfg.HeaderCredentials) == 0 &&
+		r.Header.Get("Authorization") == "" && r.Header.Get("X-Gateway-Authorization") == "" && r.Header.Get("X-Skill-Target") == "" {
+		return t.cfg.sourceAccess.ApplyAppGatewayAuth(t.cfg.CatalogSource, r)
+	}
 	return nil
 }
 func httpClient(c ProviderConfig, limit int64) (*http.Client, error) {

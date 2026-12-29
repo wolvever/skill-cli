@@ -11,6 +11,41 @@ import (
 	"testing"
 )
 
+func TestAppConfigAuth(t *testing.T) {
+	const origin = "https://skill-dev.miaoda.cn"
+	const source = origin + "/api/v1/skill-configs/weibo"
+	check := func(ctx context.Context, raw, app, auth string) {
+		t.Helper()
+		r, err := http.NewRequest(http.MethodGet, raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sourceAuthentication(ctx, raw, r); err != nil {
+			t.Fatal(err)
+		}
+		if r.Header.Get("X-Gateway-Authorization") != app || r.Header.Get("Authorization") != auth ||
+			HasSourceBinding(ctx, raw) != (app != "" || auth != "") {
+			t.Fatal("unexpected source credential selection")
+		}
+	}
+	t.Setenv("INTEGRATIONS_API_KEY", "app-key")
+	access, err := NewSourceAccess(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithSourceAccess(t.Context(), access)
+	check(ctx, source, "app-key", "")
+	check(ctx, source+"/providers/weibo/openapi", "", "")
+	check(ctx, "https://example.org/api/v1/skill-configs/weibo", "", "")
+	check(t.Context(), source, "", "")
+	t.Setenv("SKILL_CLI_CATALOG_TOKEN", "catalog-token")
+	access.bindings[origin] = SourceBinding{Header: "Authorization", Env: "SKILL_CLI_CATALOG_TOKEN"}
+	check(ctx, source, "app-key", "")
+	check(ctx, origin+"/api/v1/skills", "", "Bearer catalog-token")
+	t.Setenv("INTEGRATIONS_API_KEY", "")
+	check(ctx, source, "", "Bearer catalog-token")
+}
+
 func TestSourceBindingsRotationRedirectAndTransitiveOrigin(t *testing.T) {
 	t.Setenv("SOURCE_TEST_A", "first-token")
 	t.Setenv("SOURCE_TEST_B", "second-token")
