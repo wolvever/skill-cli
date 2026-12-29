@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -104,6 +105,41 @@ func SourceAccessFromContext(ctx context.Context) *SourceAccess {
 	a, _ := ctx.Value(sourceAccessKey{}).(*SourceAccess)
 	return a
 }
+
+const appKeyEnv = "INTEGRATIONS_API_KEY"
+
+var (
+	appConfigSource = regexp.MustCompile(`^https://skill(-dev|-qa|-test)?\.miaoda\.cn/api/v1/skill-configs/[a-zA-Z0-9_-]+$`)
+	appGatewayHost  = regexp.MustCompile(`^app-[a-zA-Z0-9]+-api-[a-zA-Z0-9]+-gateway(-dev|-qa|-test)?\.appmiaoda\.com$`)
+)
+
+// Scope the implicit binding to individual configs, not the entire catalog origin.
+func (a *SourceAccess) binding(raw, origin string) (SourceBinding, bool) {
+	if os.Getenv(appKeyEnv) != "" && appConfigSource.MatchString(raw) {
+		return SourceBinding{Header: "X-Gateway-Authorization", Env: appKeyEnv}, true
+	}
+	b, ok := a.bindings[origin]
+	return b, ok
+}
+
+// ApplyAppGatewayAuth only sends the application key to a same-environment gateway.
+func (a *SourceAccess) ApplyAppGatewayAuth(source string, r *http.Request) error {
+	key := os.Getenv(appKeyEnv)
+	if a == nil || key == "" || r.URL.Scheme != "https" || r.URL.User != nil {
+		return nil
+	}
+	src, dst := appConfigSource.FindStringSubmatch(source), appGatewayHost.FindStringSubmatch(r.URL.Host)
+	if src == nil || dst == nil || src[1] != dst[1] {
+		return nil
+	}
+	key, err := credentials.Normalize(key)
+	if err != nil {
+		return err
+	}
+	r.Header.Set("X-Gateway-Authorization", "Bearer "+key)
+	return nil
+}
+
 func HasSourceBinding(ctx context.Context, raw string) bool {
 	a := SourceAccessFromContext(ctx)
 	if a == nil {
@@ -113,7 +149,7 @@ func HasSourceBinding(ctx context.Context, raw string) bool {
 	if e != nil {
 		return false
 	}
-	_, ok := a.bindings[origin]
+	_, ok := a.binding(raw, origin)
 	return ok
 }
 func sourceAuthentication(ctx context.Context, raw string, request *http.Request) error {
@@ -125,7 +161,7 @@ func sourceAuthentication(ctx context.Context, raw string, request *http.Request
 	if err != nil {
 		return err
 	}
-	b, ok := a.bindings[origin]
+	b, ok := a.binding(raw, origin)
 	if !ok {
 		return nil
 	}
