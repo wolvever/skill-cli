@@ -41,6 +41,9 @@ func TestAppGatewayMCPAuth(t *testing.T) {
 		}
 	}
 	check(p, "Bearer test-application-secret")
+	online := p
+	online.URL = "https://app-ab-api-Cd12-gateway-dev.miaoda.online/mcp"
+	check(online, "Bearer test-application-secret")
 	t.Setenv(key, "rotated-test-application-secret")
 	check(p, "Bearer rotated-test-application-secret")
 	encoded, err := json.Marshal(cfg)
@@ -50,7 +53,10 @@ func TestAppGatewayMCPAuth(t *testing.T) {
 	for _, dst := range []string{
 		"https://app-ab-api-Cd12-gateway.appmiaoda.com/mcp",
 		"https://app-ab-api-Cd12-gateway-dev.appmiaoda.com.example.org/mcp",
+		"https://app-ab-api-Cd12-gateway.miaoda.online/mcp",
+		"https://app-ab-api-Cd12-gateway-dev.miaoda.online.example.org/mcp",
 		"http://app-ab-api-Cd12-gateway-dev.appmiaoda.com/mcp",
+		"http://app-ab-api-Cd12-gateway-dev.miaoda.online/mcp",
 	} {
 		other := p
 		other.URL = dst

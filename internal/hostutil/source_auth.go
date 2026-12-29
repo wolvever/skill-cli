@@ -110,7 +110,7 @@ const appKeyEnv = "INTEGRATIONS_API_KEY"
 
 var (
 	appConfigSource = regexp.MustCompile(`^https://skill(-dev|-qa|-test)?\.miaoda\.cn/api/v1/skill-configs/[a-zA-Z0-9_-]+$`)
-	appGatewayHost  = regexp.MustCompile(`^app-[a-zA-Z0-9]+-api-[a-zA-Z0-9]+-gateway(-dev|-qa|-test)?\.appmiaoda\.com$`)
+	appGatewayHost  = regexp.MustCompile(`^app-[a-zA-Z0-9]+-api-[a-zA-Z0-9]+-gateway(-dev|-qa|-test)?\.(?:appmiaoda\.com|miaoda\.online)$`)
 )
 
 // Scope the implicit binding to individual configs, not the entire catalog origin.
